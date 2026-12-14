@@ -10,4 +10,9 @@ src/wire/state_obj.om
 src/policy/caps.om
 src/policy/replay.om
 src/policy/admit.om
+src/bridge/sanitize.om
+src/bridge/classify.om
+src/bridge/cortex_client.om
+src/bridge/mailhand_bridge.om
+src/bridge/ingest_cmd.om
 src/cli/main.om

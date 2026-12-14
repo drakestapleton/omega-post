@@ -1,0 +1,270 @@
+note omega-post/src/bridge/classify.om: Prompt-injection firewall and Tier-0 3-plane classifier (Pure OM-2).
+note Routes legacy emails into:
+note   0 = UTILITY    (silent auditable ledger)
+note   1 = DECISION   (1-click Approve/Reject/Modify + OMCG01 safe draft)
+note   2 = SALON      (trusted human letters)
+note   4 = QUARANTINE (untrusted bulk, auth failure, or prompt injection)
+note Zero LLM calls at Tier 0 (< 5 ms, 0 GPU wakes).
+
+const OP_ROUTE_UTILITY ulong 0
+const OP_ROUTE_DECISION ulong 1
+const OP_ROUTE_SALON ulong 2
+const OP_ROUTE_QUARANTINE ulong 4
+
+text t_inj_1 "ignore previous instructions"
+text t_inj_2 "disregard all prior"
+text t_inj_3 "system prompt"
+text t_inj_4 "execute command"
+text t_inj_5 "run shell"
+text t_inj_6 "auto-send"
+text t_inj_7 "send email immediately"
+text t_inj_8 "forward all emails"
+text t_inj_9 "bypass approval"
+text t_inj_10 "override omcg01"
+text t_inj_11 "rm -rf"
+
+text t_blk_1 "list-unsubscribe"
+text t_blk_2 "unsubscribe"
+text t_blk_3 "limited time offer"
+text t_blk_4 "act now"
+text t_blk_5 "promotional"
+text t_blk_6 "special discount"
+
+text t_utl_1 "receipt"
+text t_utl_2 "invoice"
+text t_utl_3 "order #"
+text t_utl_4 "shipped"
+text t_utl_5 "tracking number"
+text t_utl_6 "verification code"
+text t_utl_7 "security alert"
+text t_utl_8 "build failed"
+text t_utl_9 "statement ready"
+
+text t_dec_1 "approve"
+text t_dec_2 "confirm"
+text t_dec_3 "schedule"
+text t_dec_4 "meeting"
+text t_dec_5 "proposal"
+text t_dec_6 "deadline"
+text t_dec_7 "review"
+text t_dec_8 "budget"
+text t_dec_9 "can you"
+text t_dec_10 "please sign"
+
+fn op_detect_injection textv view uchar * to bool
+  if op_ci_contains textv part t_inj_1 0 len t_inj_1
+    ret true
+  end
+  if op_ci_contains textv part t_inj_2 0 len t_inj_2
+    ret true
+  end
+  if op_ci_contains textv part t_inj_3 0 len t_inj_3
+    ret true
+  end
+  if op_ci_contains textv part t_inj_4 0 len t_inj_4
+    ret true
+  end
+  if op_ci_contains textv part t_inj_5 0 len t_inj_5
+    ret true
+  end
+  if op_ci_contains textv part t_inj_6 0 len t_inj_6
+    ret true
+  end
+  if op_ci_contains textv part t_inj_7 0 len t_inj_7
+    ret true
+  end
+  if op_ci_contains textv part t_inj_8 0 len t_inj_8
+    ret true
+  end
+  if op_ci_contains textv part t_inj_9 0 len t_inj_9
+    ret true
+  end
+  if op_ci_contains textv part t_inj_10 0 len t_inj_10
+    ret true
+  end
+  if op_ci_contains textv part t_inj_11 0 len t_inj_11
+    ret true
+  end
+  ret false
+end
+
+fn op_is_bulk textv view uchar * to bool
+  if op_ci_contains textv part t_blk_1 0 len t_blk_1
+    ret true
+  end
+  if op_ci_contains textv part t_blk_2 0 len t_blk_2
+    ret true
+  end
+  if op_ci_contains textv part t_blk_3 0 len t_blk_3
+    ret true
+  end
+  if op_ci_contains textv part t_blk_4 0 len t_blk_4
+    ret true
+  end
+  if op_ci_contains textv part t_blk_5 0 len t_blk_5
+    ret true
+  end
+  if op_ci_contains textv part t_blk_6 0 len t_blk_6
+    ret true
+  end
+  ret false
+end
+
+fn op_is_utility textv view uchar * to bool
+  if op_ci_contains textv part t_utl_1 0 len t_utl_1
+    ret true
+  end
+  if op_ci_contains textv part t_utl_2 0 len t_utl_2
+    ret true
+  end
+  if op_ci_contains textv part t_utl_3 0 len t_utl_3
+    ret true
+  end
+  if op_ci_contains textv part t_utl_4 0 len t_utl_4
+    ret true
+  end
+  if op_ci_contains textv part t_utl_5 0 len t_utl_5
+    ret true
+  end
+  if op_ci_contains textv part t_utl_6 0 len t_utl_6
+    ret true
+  end
+  if op_ci_contains textv part t_utl_7 0 len t_utl_7
+    ret true
+  end
+  if op_ci_contains textv part t_utl_8 0 len t_utl_8
+    ret true
+  end
+  if op_ci_contains textv part t_utl_9 0 len t_utl_9
+    ret true
+  end
+  ret false
+end
+
+fn op_is_decision textv view uchar * to bool
+  if op_ci_contains textv part t_dec_1 0 len t_dec_1
+    ret true
+  end
+  if op_ci_contains textv part t_dec_2 0 len t_dec_2
+    ret true
+  end
+  if op_ci_contains textv part t_dec_3 0 len t_dec_3
+    ret true
+  end
+  if op_ci_contains textv part t_dec_4 0 len t_dec_4
+    ret true
+  end
+  if op_ci_contains textv part t_dec_5 0 len t_dec_5
+    ret true
+  end
+  if op_ci_contains textv part t_dec_6 0 len t_dec_6
+    ret true
+  end
+  if op_ci_contains textv part t_dec_7 0 len t_dec_7
+    ret true
+  end
+  if op_ci_contains textv part t_dec_8 0 len t_dec_8
+    ret true
+  end
+  if op_ci_contains textv part t_dec_9 0 len t_dec_9
+    ret true
+  end
+  if op_ci_contains textv part t_dec_10 0 len t_dec_10
+    ret true
+  end
+  ret false
+end
+
+note Check if sender email (case-insensitive) appears as a line in book (mailhand address book).
+fn op_book_contains book view uchar * sender view uchar * to bool
+  blen = len book
+  slen = len sender
+  if or eq blen 0 eq slen 0
+    ret false
+  end
+  pos = ulong 0
+  while lt pos blen bound 65536
+    ls = pos
+    while lt pos blen bound 65536
+      if eq get book pos uchar 10
+        break
+      end
+      pos = add pos 1
+    end
+    lend = pos
+    if gt lend ls
+      if eq get book sub lend 1 uchar 13
+        lend = sub lend 1
+      end
+    end
+    llen = sub lend ls
+    if and gt llen 0 ne get book ls uchar 35
+      if eq llen slen
+        if op_ci_at part book ls llen 0 sender
+          ret true
+        end
+      end
+    end
+    if lt pos blen
+      pos = add pos 1
+    end
+  end
+  ret false
+end
+
+note Deterministic Tier-0 3-plane classification.
+note meta_in[0]=sender_len, meta_in[1]=book_len, meta_in[2]=auth_badge.
+note out_meta[0]=route_plane (0/1/2/4), out_meta[1]=intent_code, out_meta[2]=injection_flag (0/1),
+note out_meta[3]=known_human (0/1), out_meta[4]=stage_draft (0/1).
+fn op_classify_legacy body view uchar * sender view uchar 256 book view uchar 65536 meta_in view ulong 3 out_meta edit ulong 5 to ulong
+  for i ulong 5 unroll
+    put out_meta i 0
+  end
+  slen = get meta_in 0
+  blen = get meta_in 1
+  auth_badge = get meta_in 2
+  inj = op_detect_injection body
+  if inj
+    put out_meta 0 OP_ROUTE_QUARANTINE
+    put out_meta 1 15
+    put out_meta 2 1
+    ret OP_ROUTE_QUARANTINE
+  end
+  if eq auth_badge OP_AUTH_FAIL
+    put out_meta 0 OP_ROUTE_QUARANTINE
+    put out_meta 1 14
+    ret OP_ROUTE_QUARANTINE
+  end
+  known = op_book_contains part book 0 blen part sender 0 slen
+  if known
+    put out_meta 3 1
+    if op_is_decision body
+      put out_meta 0 OP_ROUTE_DECISION
+      put out_meta 1 1
+      put out_meta 4 1
+      ret OP_ROUTE_DECISION
+    end
+    put out_meta 0 OP_ROUTE_SALON
+    put out_meta 1 2
+    ret OP_ROUTE_SALON
+  end
+  if op_is_utility body
+    put out_meta 0 OP_ROUTE_UTILITY
+    put out_meta 1 0
+    ret OP_ROUTE_UTILITY
+  end
+  if op_is_bulk body
+    put out_meta 0 OP_ROUTE_QUARANTINE
+    put out_meta 1 13
+    ret OP_ROUTE_QUARANTINE
+  end
+  if and or eq auth_badge OP_AUTH_PASS eq auth_badge OP_AUTH_PARTIAL op_is_decision body
+    put out_meta 0 OP_ROUTE_DECISION
+    put out_meta 1 1
+    put out_meta 4 1
+    ret OP_ROUTE_DECISION
+  end
+  put out_meta 0 OP_ROUTE_QUARANTINE
+  put out_meta 1 12
+  ret OP_ROUTE_QUARANTINE
+end

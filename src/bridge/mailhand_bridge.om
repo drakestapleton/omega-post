@@ -1,0 +1,377 @@
+note omega-post/src/bridge/mailhand_bridge.om: Legacy email ingestion bridge (spark-mail JSON + mailhand RFC 5322) (Pure OM-2).
+note Wraps every legacy email as a LEGACY_BRIDGE (0x0008 | 0x0002) OMPOST01 capsule,
+note routes into 3-plane JSONL ledgers (utility/decisions/salon/quarantine),
+note and stages OMCG01-safe local drafts (requires_human_send: true, zero SMTP auto-send).
+
+text t_mb_kid "\"id\""
+text t_mb_kfrom "\"from\""
+text t_mb_ksubj "\"subject\""
+text t_mb_kbody "\"body\""
+text t_mb_hfrom "from:"
+text t_mb_hsubj "subject:"
+text t_mb_def_id "msg-0"
+text t_mb_def_from "unknown@legacy"
+text t_mb_def_subj "(no subject)"
+
+text t_mb_caps_dir "/capsules/"
+text t_mb_post_ext ".post"
+text t_mb_f_util "/utility.jsonl"
+text t_mb_f_dec "/decisions.jsonl"
+text t_mb_f_sal "/salon.jsonl"
+text t_mb_f_quar "/quarantine.jsonl"
+text t_mb_dr_pfx "/droid-draft-"
+text t_mb_json_ext ".json"
+
+text t_mb_p_util "utility"
+text t_mb_p_dec "decision"
+text t_mb_p_sal "salon"
+text t_mb_p_quar "quarantine"
+
+text t_mb_j1 "{\"id\":\""
+text t_mb_j2 "\",\"from\":\""
+text t_mb_j3 "\",\"subject\":\""
+text t_mb_j4 "\",\"plane\":\""
+text t_mb_j5 "\",\"auth\":"
+text t_mb_j6 ",\"trackers_stripped\":"
+text t_mb_j7 ",\"scripts_stripped\":"
+text t_mb_j8 ",\"injection_blocked\":"
+text t_mb_j9 ",\"capsule_sha256\":\""
+text t_mb_j10 "\",\"summary\":\""
+text t_mb_j11 "\",\"requires_human_send\":true}\n"
+
+text t_mb_d1 "{\"id\":\"droid-draft-"
+text t_mb_d2 "\",\"in_reply_to\":\""
+text t_mb_d3 "\",\"to\":[\""
+text t_mb_d4 "\"],\"subject\":\"Re: "
+text t_mb_d5 "\",\"body\":\"[OMCG01 Safe Draft] Reviewed inbound request regarding: "
+text t_mb_d6 "\",\"status\":\"draft\",\"requires_human_send\":true,\"generator\":\"omega-post-m2\",\"draft_sha256\":\""
+text t_mb_d7 "\"}\n"
+
+note Extract JSON string value for key (e.g. "\"from\"") into dst, returning length.
+fn op_json_get_str src view uchar * key view uchar * dst edit uchar * to ulong
+  slen = len src
+  klen = len key
+  cap = len dst
+  if or eq klen 0 gt klen slen
+    ret 0
+  end
+  pos = ulong 0
+  found = false
+  lim = add sub slen klen 1
+  while lt pos lim bound 65536
+    ok = true
+    for j ulong klen bound 64
+      if ne get src add pos j get key j
+        ok = false
+        break
+      end
+    end
+    if ok
+      pos = add pos klen
+      found = true
+      break
+    end
+    pos = add pos 1
+  end
+  if not found
+    ret 0
+  end
+  while lt pos slen bound 128
+    if eq get src pos uchar 58
+      pos = add pos 1
+      break
+    end
+    pos = add pos 1
+  end
+  while lt pos slen bound 128
+    c = get src pos
+    if eq c uchar 34
+      pos = add pos 1
+      break
+    end
+    pos = add pos 1
+  end
+  outn = ulong 0
+  while lt pos slen bound 65536
+    c = get src pos
+    if eq c uchar 34
+      ret outn
+    end
+    if eq c uchar 92
+      if lt add pos 1 slen
+        pos = add pos 1
+        c = get src pos
+        if eq c uchar 110
+          c = uchar 10
+        end
+        if eq c uchar 116
+          c = uchar 9
+        end
+      end
+    end
+    if lt outn cap
+      put dst outn c
+      outn = add outn 1
+    end
+    pos = add pos 1
+  end
+  ret outn
+end
+
+note Extract RFC 5322 header value (e.g. "from:") from raw email into dst.
+fn op_eml_get_hdr src view uchar * hpat view uchar * dst edit uchar * to ulong
+  slen = len src
+  hlen = len hpat
+  cap = len dst
+  pos = ulong 0
+  while lt pos slen bound 65536
+    ls = pos
+    while lt pos slen bound 65536
+      if eq get src pos uchar 10
+        break
+      end
+      pos = add pos 1
+    end
+    lend = pos
+    if gt lend ls
+      if eq get src sub lend 1 uchar 13
+        lend = sub lend 1
+      end
+    end
+    if eq lend ls
+      ret 0
+    end
+    if op_ci_at src ls hpat
+      vpos = add ls hlen
+      while and lt vpos lend eq get src vpos uchar 32 bound 64
+        vpos = add vpos 1
+      end
+      outn = ulong 0
+      while lt vpos lend bound 512
+        if lt outn cap
+          put dst outn get src vpos
+          outn = add outn 1
+        end
+        vpos = add vpos 1
+      end
+      ret outn
+    end
+    if lt pos slen
+      pos = add pos 1
+    end
+  end
+  ret 0
+end
+
+note Extract email address inside <...> if present, else copy trimmed string.
+fn op_extract_addr raw view uchar * dst edit uchar 256 to ulong
+  n = len raw
+  ltp = n
+  gtp = n
+  for i ulong n bound 256
+    if eq get raw i uchar 60
+      ltp = i
+    end
+    if eq get raw i uchar 62
+      gtp = i
+      break
+    end
+  end
+  if and lt ltp gtp lt gtp n
+    k = sub sub gtp ltp 1
+    if gt k 256
+      k = 256
+    end
+    for i ulong k bound 256
+      put dst i get raw add add ltp 1 i
+    end
+    ret k
+  end
+  k = n
+  if gt k 256
+    k = 256
+  end
+  for i ulong k bound 256
+    put dst i get raw i
+  end
+  ret k
+end
+
+fn op_copy_default dst edit uchar * lit view uchar * to ulong
+  n = len lit
+  for i ulong n bound 256
+    put dst i get lit i
+  end
+  ret n
+end
+
+fn op_parse_json_from raw view uchar * fromb edit uchar 256 to ulong
+  tmpf = new uchar 256 0
+  fn0 = op_json_get_str raw part t_mb_kfrom 0 len t_mb_kfrom part tmpf 0 256
+  ret op_extract_addr part tmpf 0 fn0 fromb
+end
+
+fn op_parse_eml_from raw view uchar * fromb edit uchar 256 to ulong
+  tmpf = new uchar 256 0
+  fn1 = op_eml_get_hdr raw part t_mb_hfrom 0 len t_mb_hfrom part tmpf 0 256
+  ret op_extract_addr part tmpf 0 fn1 fromb
+end
+
+fn op_parse_meta_id raw view uchar * idb edit uchar 128 to ulong
+  if and gt len raw 0 eq get raw 0 uchar 123
+    ret op_json_get_str raw part t_mb_kid 0 len t_mb_kid part idb 0 128
+  end
+  ret op_copy_default part idb 0 128 part t_mb_def_id 0 len t_mb_def_id
+end
+
+fn op_parse_meta_from raw view uchar * fromb edit uchar 256 to ulong
+  if and gt len raw 0 eq get raw 0 uchar 123
+    ret op_parse_json_from raw fromb
+  end
+  ret op_parse_eml_from raw fromb
+end
+
+fn op_parse_meta_subj raw view uchar * subjb edit uchar 256 to ulong
+  if and gt len raw 0 eq get raw 0 uchar 123
+    ret op_json_get_str raw part t_mb_ksubj 0 len t_mb_ksubj part subjb 0 256
+  end
+  ret op_eml_get_hdr raw part t_mb_hsubj 0 len t_mb_hsubj part subjb 0 256
+end
+
+fn op_parse_legacy_meta raw view uchar * idb edit uchar 128 fromb edit uchar 256 subjb edit uchar 256 to ulong
+  in0 = op_parse_meta_id raw idb
+  fl0 = op_parse_meta_from raw fromb
+  sn0 = op_parse_meta_subj raw subjb
+  ret or or shl in0 32 shl fl0 16 sn0
+end
+
+fn op_parse_legacy_body raw view uchar * bodyb edit uchar 65536 to ulong
+  if and gt len raw 0 eq get raw 0 uchar 123
+    ret op_json_get_str raw part t_mb_kbody 0 len t_mb_kbody part bodyb 0 65536
+  end
+  bn = len raw
+  if gt bn 65536
+    bn = 65536
+  end
+  for i ulong bn bound 65536
+    put bodyb i get raw i
+  end
+  ret bn
+end
+
+fn op_append_file path view uchar * plen ulong src view uchar * n ulong to bool
+  note O_WRONLY | O_CREAT | O_APPEND = 1 | 64 | 1024 = 1089 on Linux AArch64
+  fd = fopen path 0 plen 1089 384
+  if lt fd 0
+    ret false
+  end
+  ok = op_write_all_fd int fd src n
+  fs = fsync int fd
+  cl = fclose int fd
+  ret and ok ge fs 0
+end
+
+fn op_append_num dst edit uchar 8192 cur ulong v ulong to ulong
+  nb = new uchar 32 0
+  k = op_fmt_u64 v part nb 0 32
+  ret op_sbuf_app dst cur part nb 0 k
+end
+
+note lens[0]=id_len, lens[1]=from_len, lens[2]=subj_len, lens[3]=route.
+fn op_ledger_emit_head jbuf edit uchar 8192 idb view uchar 128 fromb view uchar 256 subjb view uchar 256 lens view ulong 4 to ulong
+  n = ulong 0
+  n = op_sbuf_app jbuf n part t_mb_j1 0 len t_mb_j1
+  n = op_json_esc_app jbuf n part idb 0 get lens 0 120
+  n = op_sbuf_app jbuf n part t_mb_j2 0 len t_mb_j2
+  n = op_json_esc_app jbuf n part fromb 0 get lens 1 200
+  n = op_sbuf_app jbuf n part t_mb_j3 0 len t_mb_j3
+  n = op_json_esc_app jbuf n part subjb 0 get lens 2 200
+  n = op_sbuf_app jbuf n part t_mb_j4 0 len t_mb_j4
+  route = get lens 3
+  if eq route OP_ROUTE_UTILITY
+    n = op_sbuf_app jbuf n part t_mb_p_util 0 len t_mb_p_util
+  else
+    if eq route OP_ROUTE_DECISION
+      n = op_sbuf_app jbuf n part t_mb_p_dec 0 len t_mb_p_dec
+    else
+      if eq route OP_ROUTE_SALON
+        n = op_sbuf_app jbuf n part t_mb_p_sal 0 len t_mb_p_sal
+      else
+        n = op_sbuf_app jbuf n part t_mb_p_quar 0 len t_mb_p_quar
+      end
+    end
+  end
+  ret n
+end
+
+fn op_ledger_emit_tail jbuf edit uchar 8192 cur ulong stats view ulong 4 caphex view uchar 64 sumv view uchar * to ulong
+  n = cur
+  n = op_sbuf_app jbuf n part t_mb_j5 0 len t_mb_j5
+  n = op_append_num jbuf n get stats 0
+  n = op_sbuf_app jbuf n part t_mb_j6 0 len t_mb_j6
+  n = op_append_num jbuf n get stats 1
+  n = op_sbuf_app jbuf n part t_mb_j7 0 len t_mb_j7
+  n = op_append_num jbuf n get stats 2
+  n = op_sbuf_app jbuf n part t_mb_j8 0 len t_mb_j8
+  n = op_append_num jbuf n get stats 3
+  n = op_sbuf_app jbuf n part t_mb_j9 0 len t_mb_j9
+  n = op_sbuf_app jbuf n part caphex 0 64
+  n = op_sbuf_app jbuf n part t_mb_j10 0 len t_mb_j10
+  n = op_json_esc_app jbuf n sumv 240
+  n = op_sbuf_app jbuf n part t_mb_j11 0 len t_mb_j11
+  ret n
+end
+
+fn op_sha256_hex src view uchar * hx edit uchar 64 to void
+  dig = new uchar 32 0
+  sha256_hash src dig
+  op_hex_enc part dig 0 32 32 part hx 0 64
+end
+
+fn op_build_draft_path ddir view uchar 512 dlen ulong idb view uchar 128 ilen ulong pbuf edit uchar 512 to ulong
+  pn = ulong 0
+  pn = op_buf_app pbuf pn part ddir 0 dlen dlen
+  pn = op_buf_app pbuf pn part t_mb_dr_pfx 0 len t_mb_dr_pfx len t_mb_dr_pfx
+  pn = op_buf_app pbuf pn part idb 0 ilen ilen
+  ret op_buf_app pbuf pn part t_mb_json_ext 0 len t_mb_json_ext len t_mb_json_ext
+end
+
+note Write OMCG01-safe draft JSON (requires_human_send: true, zero SMTP send) into ddir.
+note lens[0]=ddir_len, lens[1]=id_len, lens[2]=from_len, lens[3]=subj_len.
+fn op_stage_safe_draft ddir view uchar 512 idb view uchar 128 fromb view uchar 256 subjb view uchar 256 lens view ulong 4 to bool
+  pbuf = new uchar 512 0
+  jbuf = new uchar 8192 0
+  hx = new uchar 64 0
+  pn = op_build_draft_path ddir get lens 0 idb get lens 1 pbuf
+  op_sha256_hex part subjb 0 get lens 3 hx
+  jn = ulong 0
+  jn = op_sbuf_app jbuf jn part t_mb_d1 0 len t_mb_d1
+  jn = op_json_esc_app jbuf jn part idb 0 get lens 1 120
+  jn = op_sbuf_app jbuf jn part t_mb_d2 0 len t_mb_d2
+  jn = op_json_esc_app jbuf jn part idb 0 get lens 1 120
+  jn = op_sbuf_app jbuf jn part t_mb_d3 0 len t_mb_d3
+  jn = op_json_esc_app jbuf jn part fromb 0 get lens 2 200
+  jn = op_sbuf_app jbuf jn part t_mb_d4 0 len t_mb_d4
+  jn = op_json_esc_app jbuf jn part subjb 0 get lens 3 200
+  jn = op_sbuf_app jbuf jn part t_mb_d5 0 len t_mb_d5
+  jn = op_json_esc_app jbuf jn part subjb 0 get lens 3 200
+  jn = op_sbuf_app jbuf jn part t_mb_d6 0 len t_mb_d6
+  jn = op_sbuf_app jbuf jn part hx 0 64
+  jn = op_sbuf_app jbuf jn part t_mb_d7 0 len t_mb_d7
+  ret op_write_file part pbuf 0 pn pn part jbuf 0 jn jn
+end
+
+fn op_ledger_path_for sdir view uchar * route ulong pbuf edit uchar 512 to ulong
+  pn = ulong 0
+  pn = op_buf_app pbuf pn sdir len sdir
+  if eq route OP_ROUTE_UTILITY
+    ret op_buf_app pbuf pn part t_mb_f_util 0 len t_mb_f_util len t_mb_f_util
+  end
+  if eq route OP_ROUTE_DECISION
+    ret op_buf_app pbuf pn part t_mb_f_dec 0 len t_mb_f_dec len t_mb_f_dec
+  end
+  if eq route OP_ROUTE_SALON
+    ret op_buf_app pbuf pn part t_mb_f_sal 0 len t_mb_f_sal len t_mb_f_sal
+  end
+  ret op_buf_app pbuf pn part t_mb_f_quar 0 len t_mb_f_quar len t_mb_f_quar
+end

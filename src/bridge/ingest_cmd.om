@@ -1,0 +1,279 @@
+note omega-post/src/bridge/ingest_cmd.om: CLI handlers for sanitize, ingest-mail, and cortex-sync (Pure OM-2).
+
+text t_cmd_san "sanitize"
+text t_cmd_ing "ingest-mail"
+text t_cmd_cx "cortex-sync"
+text t_san_out1 "trackers="
+text t_san_out2 " scripts="
+text t_san_out3 " injection="
+text t_cx_out "CORTEX_HTTP="
+text t_ing_nl "\n"
+
+fn op_print_kv label view uchar * v ulong to void
+  nb = new uchar 32 0
+  op_puts label len label
+  k = op_fmt_u64 v part nb 0 32
+  op_puts part nb 0 k k
+end
+
+fn op_cmd_sanitize to int
+  raw = new uchar 65536 0
+  clean = new uchar 65536 0
+  stats = new ulong 3 0
+  if lt argcnt 4
+    ret 1
+  end
+  rn = op_read_arg_file 2 part raw 0 65536 65536
+  if lt rn 0
+    ret 15
+  end
+  clen = op_sanitize_body part raw 0 ulong rn clean stats
+  if not op_write_arg_file 3 part clean 0 clen clen
+    ret 15
+  end
+  inj = ulong 0
+  if op_detect_injection part clean 0 clen
+    inj = 1
+  end
+  op_print_kv part t_san_out1 0 len t_san_out1 get stats 1
+  op_print_kv part t_san_out2 0 len t_san_out2 get stats 2
+  op_print_kv part t_san_out3 0 len t_san_out3 inj
+  op_puts part t_ing_nl 0 1 1
+  ret 0
+end
+
+fn op_ingest_write_cap_file idb view uchar 128 dst view uchar 66048 tot ulong caphex edit uchar 64 to bool
+  pbuf = new uchar 512 0
+  op_sha256_hex part dst 0 tot caphex
+  ns = op_get_arg 4 pbuf
+  if le ns 0
+    ret false
+  end
+  pn = ulong ns
+  pn = op_buf_app pbuf pn part t_mb_caps_dir 0 len t_mb_caps_dir len t_mb_caps_dir
+  idlen = ulong 0
+  while and lt idlen 120 ne get idb idlen uchar 0 bound 120
+    idlen = add idlen 1
+  end
+  pn = op_buf_app pbuf pn part idb 0 idlen idlen
+  pn = op_buf_app pbuf pn part t_mb_post_ext 0 len t_mb_post_ext len t_mb_post_ext
+  ret op_write_file part pbuf 0 pn pn part dst 0 tot tot
+end
+
+note Seal sanitized legacy message into a LEGACY_BRIDGE | REQUIRES_HUMAN OMPOST01 capsule.
+note meta[0]=route, meta[1]=intent, meta[2]=ts_ns, meta[3]=seq, meta[4]=clen.
+fn op_ingest_seal_cap clean view uchar 65536 idb view uchar 128 meta view ulong 5 caphex edit uchar 64 to bool
+  hdr = new uchar 128 0
+  seed = new uchar 32 0
+  cap = new uchar 16 0
+  dst = new uchar 66048 0
+  if not op_read_arg_hex32 6 seed
+    ret false
+  end
+  if not op_read_arg_hex16 7 cap
+    ret false
+  end
+  for i ulong 16 unroll
+    put hdr add 32 i get cap i
+  end
+  pln = get meta 0
+  if gt pln 2
+    pln = 0
+  end
+  put hdr 12 uchar pln
+  put hdr 13 uchar 4
+  op_wr16 part hdr 0 128 14 get meta 1
+  op_wr16 part hdr 0 128 10 or OP_FLG_LEGACY OP_FLG_REQ_HUMAN
+  op_wr64 part hdr 0 128 16 get meta 2
+  op_wr64 part hdr 0 128 24 get meta 3
+  tot = op_seal_capsule hdr part clean 0 get meta 4 seed 0 dst
+  if eq tot 0
+    ret false
+  end
+  ret op_ingest_write_cap_file idb dst tot caphex
+end
+
+fn op_concat_subj_body subjb view uchar 256 slen ulong clean view uchar 65536 clen ulong dst edit uchar 65536 to ulong
+  cur = ulong 0
+  for i ulong slen bound 256
+    put dst cur get subjb i
+    cur = add cur 1
+  end
+  if lt cur 65535
+    put dst cur uchar 10
+    cur = add cur 1
+  end
+  lim = clen
+  if gt add cur lim 65535
+    lim = sub 65535 cur
+  end
+  for i ulong lim bound 65536
+    put dst add cur i get clean i
+  end
+  ret add cur lim
+end
+
+fn op_append_ledger_route route ulong jbuf view uchar 8192 jn ulong to bool
+  sdir = new uchar 512 0
+  pbuf = new uchar 512 0
+  ns = op_get_arg 4 sdir
+  if le ns 0
+    ret false
+  end
+  pn = op_ledger_path_for part sdir 0 ulong ns route pbuf
+  if not op_append_file part pbuf 0 pn pn part jbuf 0 jn jn
+    ret false
+  end
+  op_puts part jbuf 0 jn jn
+  ret true
+end
+
+fn op_maybe_stage_draft idb view uchar 128 fromb view uchar 256 subjb view uchar 256 meta view ulong 8 to bool
+  ddir = new uchar 512 0
+  dlens = new ulong 4 0
+  if or ne get meta 3 OP_ROUTE_DECISION ne get meta 7 0
+    ret true
+  end
+  nd = op_get_arg 5 ddir
+  if le nd 0
+    ret false
+  end
+  put dlens 0 ulong nd
+  put dlens 1 get meta 0
+  put dlens 2 get meta 1
+  put dlens 3 get meta 2
+  ret op_stage_safe_draft ddir idb fromb subjb dlens
+end
+
+note Emit JSONL ledger record + optional OMCG01 safe draft.
+fn op_ingest_commit idb view uchar 128 fromb view uchar 256 subjb view uchar 256 caphex view uchar 64 meta view ulong 8 to bool
+  jbuf = new uchar 8192 0
+  hlens = new ulong 4 0
+  st4 = new ulong 4 0
+  for i ulong 4 unroll
+    put hlens i get meta i
+    put st4 i get meta add 4 i
+  end
+  jn = op_ledger_emit_head jbuf idb fromb subjb hlens
+  jn = op_ledger_emit_tail jbuf jn st4 caphex part subjb 0 get hlens 2
+  if not op_append_ledger_route get hlens 3 jbuf jn
+    ret false
+  end
+  ret op_maybe_stage_draft idb fromb subjb meta
+end
+
+fn op_ingest_sanitize_stage raw view uchar 65536 rlen ulong clean edit uchar 65536 to ulong
+  bodyb = new uchar 65536 0
+  san_st = new ulong 3 0
+  bn = op_parse_legacy_body part raw 0 rlen bodyb
+  clen = op_sanitize_body part bodyb 0 bn clean san_st
+  ret or or shl get san_st 1 32 shl get san_st 2 16 clen
+end
+
+fn op_ingest_run_classify subjb view uchar 256 clean view uchar 65536 fromb view uchar 256 meta8 edit ulong 8 smeta edit ulong 5 to bool
+  book = new uchar 65536 0
+  comb = new uchar 65536 0
+  c_in = new ulong 3 0
+  c_out = new ulong 5 0
+  ok = new ulong 1 0
+  bn = op_read_arg_file 3 part book 0 65536 65536
+  if lt bn 0
+    bn = 0
+  end
+  comblen = op_concat_subj_body subjb get meta8 2 clean get smeta 4 comb
+  put c_in 0 get meta8 1
+  put c_in 1 ulong bn
+  put c_in 2 get meta8 4
+  route = op_classify_legacy part comb 0 comblen fromb book c_in c_out
+  put meta8 3 route
+  put meta8 7 get c_out 2
+  put smeta 0 route
+  put smeta 1 get c_out 1
+  put smeta 2 op_arg_u64 8 ok
+  if eq get ok 0 0
+    ret false
+  end
+  put smeta 3 op_arg_u64 9 ok
+  if eq get ok 0 0
+    ret false
+  end
+  ret true
+end
+
+fn op_cmd_ingest_mail to int
+  raw = new uchar 65536 0
+  clean = new uchar 65536 0
+  idb = new uchar 128 0
+  fromb = new uchar 256 0
+  subjb = new uchar 256 0
+  caphex = new uchar 64 0
+  meta8 = new ulong 8 0
+  smeta = new ulong 5 0
+  if lt argcnt 10
+    ret 1
+  end
+  rn = op_read_arg_file 2 part raw 0 65536 65536
+  if lt rn 0
+    ret 15
+  end
+  packed = op_parse_legacy_meta part raw 0 ulong rn idb fromb subjb
+  put meta8 0 and shr packed 32 65535
+  put meta8 1 and shr packed 16 65535
+  put meta8 2 and packed 65535
+  put meta8 4 op_extract_auth_badge part raw 0 ulong rn
+  sp = op_ingest_sanitize_stage raw ulong rn clean
+  put smeta 4 and sp 65535
+  put meta8 5 and shr sp 32 65535
+  put meta8 6 and shr sp 16 65535
+  if not op_ingest_run_classify subjb clean fromb meta8 smeta
+    ret 1
+  end
+  if not op_ingest_seal_cap clean idb smeta caphex
+    ret 15
+  end
+  if not op_ingest_commit idb fromb subjb caphex meta8
+    ret 15
+  end
+  ret 0
+end
+
+fn op_cmd_cortex_sync to int
+  space = new uchar 64 0
+  cname = new uchar 128 0
+  cbuf = new uchar 8192 0
+  body = new uchar 8192 0
+  tok = new uchar 256 0
+  lens = new ulong 2 0
+  ok = new ulong 1 0
+  if lt argcnt 7
+    ret 1
+  end
+  ns = argread 2 space 0 64
+  nc = argread 3 cname 0 128
+  if or le ns 0 le nc 0
+    ret 1
+  end
+  cn = op_read_arg_file 4 part cbuf 0 8192 8192
+  if lt cn 0
+    ret 15
+  end
+  port = op_arg_u64 5 ok
+  if or eq get ok 0 0 eq port 0
+    ret 1
+  end
+  tn = op_read_arg_file 6 part tok 0 256 256
+  if lt tn 0
+    ret 15
+  end
+  tclean = op_trim_token tok ulong tn
+  put lens 0 ulong ns
+  put lens 1 ulong nc
+  blen = op_cortex_build_body space cname lens part cbuf 0 ulong cn body
+  st = op_cortex_post_json body blen tok tclean port
+  op_print_kv part t_cx_out 0 len t_cx_out st
+  op_puts part t_ing_nl 0 1 1
+  if or eq st 201 eq st 200
+    ret 0
+  end
+  ret 15
+end

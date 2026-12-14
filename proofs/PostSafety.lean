@@ -361,6 +361,36 @@ theorem negative_control_replay_succeeds_in_broken_model :
     (brokenReplayNoSeq sampleLegacyCap sampleCapUtilNegot st1).1 = Status.ok := by
   decide
 
+/-- Deterministic Tier-0 legacy classifier modeled after `src/bridge/classify.om`. -/
+def classifyLegacy (inj authFail knownHuman isUtility isBulk isDecision authPass : Bool) : Nat × Bool :=
+  if inj then (4, false)
+  else if authFail then (4, false)
+  else if knownHuman then
+    if isDecision then (1, true) else (2, false)
+  else if isUtility then (0, false)
+  else if isBulk then (4, false)
+  else if authPass && isDecision then (1, true)
+  else (4, false)
+
+theorem injection_always_quarantined_no_draft
+    (authFail knownHuman isUtility isBulk isDecision authPass : Bool) :
+    classifyLegacy true authFail knownHuman isUtility isBulk isDecision authPass = (4, false) := by
+  rfl
+
+theorem auth_fail_never_reaches_salon_or_draft
+    (inj knownHuman isUtility isBulk isDecision authPass : Bool) :
+    (classifyLegacy inj true knownHuman isUtility isBulk isDecision authPass).1 = 4 ∧
+    (classifyLegacy inj true knownHuman isUtility isBulk isDecision authPass).2 = false := by
+  cases inj <;> simp [classifyLegacy]
+
+/-- Broken Model 5: forgets the prompt-injection guard before known-human routing. -/
+def brokenClassifyNoInjGuard (knownHuman isDecision : Bool) : Nat × Bool :=
+  if knownHuman then (if isDecision then (1, true) else (2, false)) else (4, false)
+
+theorem negative_control_injection_stages_draft_in_broken_model :
+    brokenClassifyNoInjGuard true true = (1, true) := by
+  decide
+
 /-! ## Axiom Audit -/
 
 #print axioms revoked_cap_always_rejected
@@ -376,5 +406,8 @@ theorem negative_control_replay_succeeds_in_broken_model :
 #print axioms negative_control_plane_escalated_in_broken_model
 #print axioms negative_control_legacy_autosends_in_broken_model
 #print axioms negative_control_replay_succeeds_in_broken_model
+#print axioms injection_always_quarantined_no_draft
+#print axioms auth_fail_never_reaches_salon_or_draft
+#print axioms negative_control_injection_stages_draft_in_broken_model
 
 end OmegaPost

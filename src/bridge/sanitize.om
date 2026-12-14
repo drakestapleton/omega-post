@@ -1,0 +1,237 @@
+note omega-post/src/bridge/sanitize.om: Zero-tracker HTML/beacon sanitizer and SPF/DKIM/DMARC provenance extractor (Pure OM-2).
+note Strips <script>, <style>, <iframe>, remote <img> beacons, CSS url(...), and tracking query params.
+note Never loads remote resources. Bounded loops, zero dynamic allocation.
+
+const OP_AUTH_NONE ulong 0
+const OP_AUTH_PASS ulong 1
+const OP_AUTH_PARTIAL ulong 2
+const OP_AUTH_FAIL ulong 3
+
+text t_san_script "script"
+text t_san_style "style"
+text t_san_iframe "iframe"
+text t_san_img "img"
+text t_san_http "http"
+text t_san_url "url("
+text t_san_utm "utm_"
+text t_san_fbclid "fbclid="
+text t_san_gclid "gclid="
+text t_san_mceid "mc_eid="
+text t_san_blocked "[img-blocked]"
+text t_san_spf_pass "spf=pass"
+text t_san_spf_fail "spf=fail"
+text t_san_dkim_pass "dkim=pass"
+text t_san_dkim_fail "dkim=fail"
+text t_san_dmarc_fail "dmarc=fail"
+
+fn op_to_lower c uchar to uchar
+  if and ge c uchar 65 le c uchar 90
+    ret add c uchar 32
+  end
+  ret c
+end
+
+note Case-insensitive prefix match at src[pos..slen) against lowercase pat[0..plen).
+fn op_ci_at src view uchar * pos ulong pat view uchar * to bool
+  slen = len src
+  plen = len pat
+  if gt add pos plen slen
+    ret false
+  end
+  for i ulong plen bound 128
+    if ne op_to_lower get src add pos i get pat i
+      ret false
+    end
+  end
+  ret true
+end
+
+note Case-insensitive substring search across src[0..slen).
+fn op_ci_contains src view uchar * pat view uchar * to bool
+  slen = len src
+  plen = len pat
+  if or eq plen 0 gt plen slen
+    ret false
+  end
+  lim = add sub slen plen 1
+  pos = ulong 0
+  while lt pos lim bound 65536
+    if op_ci_at src pos pat
+      ret true
+    end
+    pos = add pos 1
+  end
+  ret false
+end
+
+note Extract honest SPF/DKIM/DMARC provenance enum from raw headers/message.
+fn op_extract_auth_badge raw view uchar * to ulong
+  if op_ci_contains raw part t_san_dmarc_fail 0 len t_san_dmarc_fail
+    ret OP_AUTH_FAIL
+  end
+  if op_ci_contains raw part t_san_spf_fail 0 len t_san_spf_fail
+    ret OP_AUTH_FAIL
+  end
+  if op_ci_contains raw part t_san_dkim_fail 0 len t_san_dkim_fail
+    ret OP_AUTH_FAIL
+  end
+  sp = op_ci_contains raw part t_san_spf_pass 0 len t_san_spf_pass
+  dk = op_ci_contains raw part t_san_dkim_pass 0 len t_san_dkim_pass
+  if and sp dk
+    ret OP_AUTH_PASS
+  end
+  if or sp dk
+    ret OP_AUTH_PARTIAL
+  end
+  ret OP_AUTH_NONE
+end
+
+note Find closing '>' of an HTML tag starting at pos, returning index after '>'.
+fn op_skip_tag_end src view uchar * pos ulong to ulong
+  slen = len src
+  i = pos
+  while lt i slen bound 65536
+    if eq get src i uchar 62
+      ret add i 1
+    end
+    i = add i 1
+  end
+  ret slen
+end
+
+note Skip through closing </tag> (case-insensitive) starting from pos.
+fn op_skip_close_tag src view uchar * pos ulong tag view uchar * to ulong
+  slen = len src
+  tlen = len tag
+  i = pos
+  while lt i slen bound 65536
+    if eq get src i uchar 60
+      if lt add i 2 slen
+        if eq get src add i 1 uchar 47
+          if op_ci_at src add i 2 tag
+            ret op_skip_tag_end src add add i 2 tlen
+          end
+        end
+      end
+    end
+    i = add i 1
+  end
+  ret slen
+end
+
+note Check if tag slice src[s..e) contains "http" (remote tracker/beacon URL).
+fn op_tag_has_http src view uchar * s ulong e ulong to bool
+  if le e s
+    ret false
+  end
+  ret op_ci_contains part src s sub e s part t_san_http 0 len t_san_http
+end
+
+note Append literal text to dst[0..cap), returning updated length.
+fn op_san_emit dst edit uchar 65536 cur ulong lit view uchar * to ulong
+  n = len lit
+  if gt add cur n 65535
+    ret cur
+  end
+  for i ulong n bound 128
+    put dst add cur i get lit i
+  end
+  ret add cur n
+end
+
+note Skip a tracking query param (utm_*, fbclid=*, gclid=*, mc_eid=*) up to '&', whitespace, or '"'.
+fn op_skip_trk_param src view uchar * pos ulong to ulong
+  slen = len src
+  i = pos
+  while lt i slen bound 1024
+    c = get src i
+    if or eq c uchar 38 or eq c uchar 32 or eq c uchar 10 or eq c uchar 13 or eq c uchar 34 eq c uchar 62
+      ret i
+    end
+    i = add i 1
+  end
+  ret slen
+end
+
+fn op_is_trk_param src view uchar * pos ulong to bool
+  if op_ci_at src pos part t_san_utm 0 len t_san_utm
+    ret true
+  end
+  if op_ci_at src pos part t_san_fbclid 0 len t_san_fbclid
+    ret true
+  end
+  if op_ci_at src pos part t_san_gclid 0 len t_san_gclid
+    ret true
+  end
+  if op_ci_at src pos part t_san_mceid 0 len t_san_mceid
+    ret true
+  end
+  ret false
+end
+
+note Sanitize HTML/email body into clean plain text with zero tracking pixels or scripts.
+note stats[0] = out_len, stats[1] = trackers_stripped, stats[2] = scripts_stripped.
+fn op_sanitize_body src view uchar * dst edit uchar 65536 stats edit ulong 3 to ulong
+  slen = len src
+  pos = ulong 0
+  cur = ulong 0
+  trks = ulong 0
+  scrs = ulong 0
+  while lt pos slen bound 65536
+    c = get src pos
+    if eq c uchar 60
+      nxt = op_skip_tag_end src pos
+      if op_ci_at src add pos 1 part t_san_script 0 len t_san_script
+        scrs = add scrs 1
+        pos = op_skip_close_tag src nxt part t_san_script 0 len t_san_script
+      else
+        if op_ci_at src add pos 1 part t_san_style 0 len t_san_style
+          if op_tag_has_http src pos nxt
+            trks = add trks 1
+          end
+          pos = op_skip_close_tag src nxt part t_san_style 0 len t_san_style
+        else
+          if op_ci_at src add pos 1 part t_san_iframe 0 len t_san_iframe
+            scrs = add scrs 1
+            pos = op_skip_close_tag src nxt part t_san_iframe 0 len t_san_iframe
+          else
+            if op_ci_at src add pos 1 part t_san_img 0 len t_san_img
+              if op_tag_has_http src pos nxt
+                trks = add trks 1
+                cur = op_san_emit dst cur part t_san_blocked 0 len t_san_blocked
+              end
+              pos = nxt
+            else
+              if op_tag_has_http src pos nxt
+                if op_ci_contains part src pos sub nxt pos part t_san_url 0 len t_san_url
+                  trks = add trks 1
+                end
+              end
+              pos = nxt
+            end
+          end
+        end
+      end
+    else
+      if op_is_trk_param src pos
+        trks = add trks 1
+        pos = op_skip_trk_param src pos
+      else
+        if op_ci_at src pos part t_san_url 0 len t_san_url
+          trks = add trks 1
+          pos = op_skip_trk_param src pos
+        else
+          if lt cur 65535
+            put dst cur c
+            cur = add cur 1
+          end
+          pos = add pos 1
+        end
+      end
+    end
+  end
+  put stats 0 cur
+  put stats 1 trks
+  put stats 2 scrs
+  ret cur
+end

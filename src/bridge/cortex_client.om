@@ -1,0 +1,162 @@
+note omega-post/src/bridge/cortex_client.om: Pure-OM-2 HTTP client for live Spark Cortex (:18080 POST /api/cortex/write).
+note Connects strictly to 127.0.0.1:<port> over AF_INET SOCK_STREAM, sends Bearer token,
+note and parses HTTP status code (expects 201).
+
+text t_cx_req1 "POST /api/cortex/write HTTP/1.1"
+text t_cx_h1 "Host: 127.0.0.1"
+text t_cx_h2 "Content-Type: application/json"
+text t_cx_h3 "Authorization: Bearer "
+text t_cx_h4 "Content-Length: "
+text t_cx_h5 "Connection: close"
+text t_cx_b1 "{\"kind\":\"entity\",\"value\":{\"space\":\""
+text t_cx_b2 "\",\"entityType\":\"post_capsule\",\"canonicalName\":\""
+text t_cx_b3 "\",\"content\":\""
+text t_cx_b4 "\",\"aliases\":[],\"metadata\":{},\"confidence\":1.0}}\n"
+
+fn op_sbuf_crlf dst edit uchar 8192 cur ulong to ulong
+  if gt add cur 2 8192
+    ret cur
+  end
+  put dst cur uchar 13
+  put dst add cur 1 uchar 10
+  ret add cur 2
+end
+
+fn op_sbuf_app dst edit uchar 8192 cur ulong src view uchar * to ulong
+  n = len src
+  if gt add cur n 8192
+    ret cur
+  end
+  for i ulong n bound 8192
+    put dst add cur i get src i
+  end
+  ret add cur n
+end
+
+fn op_json_esc_app dst edit uchar 8192 cur ulong src view uchar * maxn ulong to ulong
+  n = len src
+  if gt n maxn
+    n = maxn
+  end
+  c = cur
+  for i ulong n bound 4096
+    ch = get src i
+    if or eq ch uchar 34 eq ch uchar 92
+      if lt add c 2 8192
+        put dst c uchar 92
+        put dst add c 1 ch
+        c = add c 2
+      end
+    else
+      if or eq ch uchar 10 or eq ch uchar 13 eq ch uchar 9
+        if lt add c 1 8192
+          put dst c uchar 32
+          c = add c 1
+        end
+      else
+        if and ge ch uchar 32 lt add c 1 8192
+          put dst c ch
+          c = add c 1
+        end
+      end
+    end
+  end
+  ret c
+end
+
+fn op_fill_loopback_sa port ulong sa edit uchar 16 to void
+  for i ulong 16 unroll
+    put sa i 0
+  end
+  put sa 0 uchar 2
+  put sa 1 uchar 0
+  put sa 2 uchar and shr port 8 255
+  put sa 3 uchar and port 255
+  put sa 4 uchar 127
+  put sa 5 uchar 0
+  put sa 6 uchar 0
+  put sa 7 uchar 1
+end
+
+fn op_parse_http_status resp view uchar * rlen ulong to ulong
+  if lt rlen 12
+    ret 0
+  end
+  ok = new ulong 1 0
+  ret op_parse_u64 part resp 9 3 3 ok
+end
+
+note lens[0]=space_len, lens[1]=cname_len.
+fn op_cortex_build_body space view uchar 64 cname view uchar 128 lens view ulong 2 content view uchar * body edit uchar 8192 to ulong
+  bn = ulong 0
+  bn = op_sbuf_app body bn part t_cx_b1 0 len t_cx_b1
+  bn = op_json_esc_app body bn part space 0 get lens 0 64
+  bn = op_sbuf_app body bn part t_cx_b2 0 len t_cx_b2
+  bn = op_json_esc_app body bn part cname 0 get lens 1 128
+  bn = op_sbuf_app body bn part t_cx_b3 0 len t_cx_b3
+  bn = op_json_esc_app body bn content 2048
+  bn = op_sbuf_app body bn part t_cx_b4 0 len t_cx_b4
+  ret bn
+end
+
+note Send one entity record to 127.0.0.1:<port>/api/cortex/write. Returns HTTP status (201 = ok, 0 = net err).
+fn op_cortex_post_json body view uchar 8192 blen ulong tok view uchar 256 tlen ulong port ulong to ulong
+  sa = new uchar 16 0
+  hdr = new uchar 8192 0
+  nb = new uchar 32 0
+  resp = new uchar 1024 0
+  fd = socknew 2 1 0
+  if lt fd 0
+    ret 0
+  end
+  op_fill_loopback_sa port sa
+  if lt connect int fd sa 0 16 0
+    cl0 = fclose int fd
+    ret 0
+  end
+  hn = ulong 0
+  hn = op_sbuf_app hdr hn part t_cx_req1 0 len t_cx_req1
+  hn = op_sbuf_crlf hdr hn
+  hn = op_sbuf_app hdr hn part t_cx_h1 0 len t_cx_h1
+  hn = op_sbuf_crlf hdr hn
+  hn = op_sbuf_app hdr hn part t_cx_h2 0 len t_cx_h2
+  hn = op_sbuf_crlf hdr hn
+  hn = op_sbuf_app hdr hn part t_cx_h3 0 len t_cx_h3
+  hn = op_sbuf_app hdr hn part tok 0 tlen
+  hn = op_sbuf_crlf hdr hn
+  hn = op_sbuf_app hdr hn part t_cx_h4 0 len t_cx_h4
+  kl = op_fmt_u64 blen part nb 0 32
+  hn = op_sbuf_app hdr hn part nb 0 kl
+  hn = op_sbuf_crlf hdr hn
+  hn = op_sbuf_app hdr hn part t_cx_h5 0 len t_cx_h5
+  hn = op_sbuf_crlf hdr hn
+  hn = op_sbuf_crlf hdr hn
+  if not op_write_all_fd int fd part hdr 0 hn hn
+    cl1 = fclose int fd
+    ret 0
+  end
+  if not op_write_all_fd int fd part body 0 blen blen
+    cl2 = fclose int fd
+    ret 0
+  end
+  rn = recv int fd resp 0 1024 0
+  cl3 = fclose int fd
+  if le rn 0
+    ret 0
+  end
+  ret op_parse_http_status part resp 0 ulong rn ulong rn
+end
+
+note Strip trailing CR/LF from a token buffer, returning clean length.
+fn op_trim_token tok view uchar 256 n ulong to ulong
+  k = n
+  while gt k 0 bound 256
+    c = get tok sub k 1
+    if or eq c uchar 10 or eq c uchar 13 eq c uchar 32
+      k = sub k 1
+    else
+      break
+    end
+  end
+  ret k
+end
