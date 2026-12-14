@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Omega Post — Calm Sovereign Communication</title>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/hud.css">
+</head>
+<body>
+  <header class="op-header">
+    <div class="op-brand">
+      <img src="/aienos-mark.svg" alt="AienOS" class="op-mark" width="24" height="24">
+      <div>
+        <div class="op-eyebrow">Sovereign Communication</div>
+        <h1 class="op-title">Omega Post</h1>
+      </div>
+    </div>
+    <div class="op-controls">
+      <span class="op-status" id="op-status"><span class="op-dot"></span>OMCG01 Send Lock Active</span>
+      <div class="op-seg" role="group" aria-label="Theme">
+        <button type="button" data-theme-btn="dark" aria-pressed="true">Dark</button>
+        <button type="button" data-theme-btn="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme-btn="contrast" aria-pressed="false">Contrast</button>
+        <button type="button" data-theme-btn="cvd" aria-pressed="false">CVD</button>
+      </div>
+      <button type="button" class="op-btn op-btn-outline" id="btn-refresh">Refresh</button>
+    </div>
+  </header>
+
+  <nav class="op-tabs" role="tablist" aria-label="Communication planes">
+    <button type="button" role="tab" class="op-tab is-active" data-tab="decisions" aria-selected="true">Decision Queue <span class="op-count" id="cnt-decisions">0</span></button>
+    <button type="button" role="tab" class="op-tab" data-tab="salon" aria-selected="false">Human Salon <span class="op-count" id="cnt-salon">0</span></button>
+    <button type="button" role="tab" class="op-tab" data-tab="utility" aria-selected="false">Utility Ledger <span class="op-count" id="cnt-utility">0</span></button>
+    <button type="button" role="tab" class="op-tab" data-tab="caps" aria-selected="false">Capability Manager <span class="op-count" id="cnt-caps">0</span></button>
+    <button type="button" role="tab" class="op-tab" data-tab="quarantine" aria-selected="false">Quarantine <span class="op-count" id="cnt-quarantine">0</span></button>
+  </nav>
+
+  <main class="op-main">
+    <section id="panel-decisions" class="op-panel">
+      <div class="op-panel-head">
+        <h2>Decision Queue</h2>
+        <p>Every outbound send requires exact SHA-256 verification under OMCG01. Zero remote trackers loaded.</p>
+      </div>
+      <div id="list-decisions" class="op-stack"></div>
+    </section>
+
+    <section id="panel-salon" class="op-panel" hidden>
+      <div class="op-panel-head">
+        <h2>Human Salon</h2>
+        <p>Verified people from your address book. Zero machine clutter, zero tracking pixels.</p>
+      </div>
+      <div id="list-salon" class="op-stack"></div>
+    </section>
+
+    <section id="panel-utility" class="op-panel" hidden>
+      <div class="op-panel-head">
+        <h2>Utility Ledger</h2>
+        <p>Receipts, invoices, shipping, and alerts filed silently by Tier-0 droids with zero unread anxiety.</p>
+      </div>
+      <table class="op-table">
+        <thead>
+          <tr><th>From</th><th>Subject</th><th>Trackers Stripped</th><th>Capsule SHA-256</th></tr>
+        </thead>
+        <tbody id="list-utility"></tbody>
+      </table>
+    </section>
+
+    <section id="panel-caps" class="op-panel" hidden>
+      <div class="op-panel-head">
+        <h2>Capability Manager</h2>
+        <p>Mint scoped, revocable addresses in one click. Revoking propagates immediately to admission and edge filters.</p>
+      </div>
+      <div class="op-card op-mint-box">
+        <div class="op-mint-row">
+          <input type="text" id="mint-label" class="op-input" placeholder="label (e.g. acme-receipts)" value="vendor-billing">
+          <button type="button" class="op-btn" data-preset="vendor_90d">Mint Vendor 90d</button>
+          <button type="button" class="op-btn op-btn-outline" data-preset="one_time">Mint One-Time</button>
+          <button type="button" class="op-btn op-btn-outline" data-preset="trusted_human">Mint Trusted Human</button>
+          <button type="button" class="op-btn op-btn-outline" data-preset="droid_peer">Mint Droid Peer</button>
+        </div>
+        <div class="op-meta" id="mint-result"></div>
+      </div>
+      <table class="op-table">
+        <thead>
+          <tr><th>Capability ID</th><th>Label</th><th>Max Plane</th><th>Autonomy</th><th>Rate Limit</th><th>Status</th><th>Action</th></tr>
+        </thead>
+        <tbody id="list-caps"></tbody>
+      </table>
+    </section>
+
+    <section id="panel-quarantine" class="op-panel" hidden>
+      <div class="op-panel-head">
+        <h2>Quarantine</h2>
+        <p>Prompt-injection attempts, spoofed SPF/DKIM, and unverified bulk mail isolated before any draft or wake.</p>
+      </div>
+      <div id="list-quarantine" class="op-stack"></div>
+    </section>
+  </main>
+
+  <div class="op-toast" id="op-toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="/hud.mjs"></script>
+</body>
+</html>

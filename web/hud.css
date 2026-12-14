@@ -1,0 +1,318 @@
+/* Omega Post Local HUD — AienOS / Sovereign Intelligence Design Tokens Only */
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.op-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-16);
+  padding: var(--space-16) var(--space-24);
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border);
+}
+
+.op-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.op-mark {
+  display: block;
+}
+
+.op-eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.op-title {
+  margin: 0;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+
+.op-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.op-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-12);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--success);
+}
+
+.op-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--success);
+  box-shadow: var(--glow-live);
+}
+
+.op-seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-8);
+  overflow: hidden;
+}
+
+.op-seg button {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: var(--space-6) var(--space-10);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.op-seg button[aria-pressed="true"] {
+  background: var(--accent-fill);
+  color: var(--on-accent-fill);
+}
+
+.op-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-24);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-primary);
+}
+
+.op-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-16);
+  border-radius: var(--radius-8);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  cursor: pointer;
+  transition: color 150ms, border-color 150ms, background 150ms;
+}
+
+.op-tab:hover {
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+
+.op-tab.is-active {
+  background: var(--accent-fill);
+  color: var(--on-accent-fill);
+  border-color: var(--accent-fill);
+}
+
+.op-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.op-main {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: var(--space-24);
+}
+
+.op-panel-head h2 {
+  margin: 0 0 var(--space-4) 0;
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 600;
+}
+
+.op-panel-head p {
+  margin: 0 0 var(--space-16) 0;
+  color: var(--text-secondary);
+}
+
+.op-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.op-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-16);
+  padding: var(--space-20);
+}
+
+.op-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-12);
+  margin-bottom: var(--space-8);
+}
+
+.op-card-title {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.op-meta {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.op-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-bottom: var(--space-12);
+}
+
+.op-badge {
+  display: inline-block;
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-family: var(--font-mono);
+}
+
+.op-badge-ok { color: var(--success); border-color: var(--success); }
+.op-badge-warn { color: var(--warning); border-color: var(--warning); }
+.op-badge-danger { color: var(--danger); border-color: var(--danger); }
+.op-badge-info { color: var(--info); border-color: var(--info); }
+
+.op-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-top: var(--space-12);
+}
+
+.op-btn {
+  padding: var(--space-8) var(--space-16);
+  border-radius: var(--radius-8);
+  border: 1px solid var(--accent-fill);
+  background: var(--accent-fill);
+  color: var(--on-accent-fill);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 150ms;
+}
+
+.op-btn:hover {
+  opacity: 0.9;
+}
+
+.op-btn-outline {
+  background: transparent;
+  color: var(--text-primary);
+  border-color: var(--border);
+}
+
+.op-btn-danger {
+  background: transparent;
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.op-btn-sm {
+  padding: var(--space-4) var(--space-10);
+  border-radius: var(--radius-6);
+  font-size: 12px;
+}
+
+.op-input {
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-8);
+  border: 1px solid var(--border);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  min-width: 220px;
+}
+
+.op-mint-box {
+  margin-bottom: var(--space-20);
+}
+
+.op-mint-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  align-items: center;
+  margin-bottom: var(--space-8);
+}
+
+.op-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-12);
+  overflow: hidden;
+}
+
+.op-table th,
+.op-table td {
+  text-align: left;
+  padding: var(--space-10) var(--space-12);
+  border-bottom: 1px solid var(--border);
+}
+
+.op-table th {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.op-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.op-toast {
+  position: fixed;
+  right: var(--space-24);
+  bottom: var(--space-24);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-12);
+  background: var(--bg-card);
+  border: 1px solid var(--accent);
+  color: var(--text-primary);
+  font-size: 13px;
+}

@@ -24,4 +24,5 @@ src/bridge/ingest_cmd.om
 src/net/aead_cp.om
 src/net/peer_transport.om
 src/net/edge_gate.om
+src/ui/hud_api.om
 src/cli/main.om

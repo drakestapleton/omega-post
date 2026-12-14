@@ -14,7 +14,7 @@ text t_self_ok "SELFTEST PASS\n"
 text t_err_pfx "ERR "
 text t_nl "\n"
 text t_sha_pfx "sha256="
-text t_usage "usage: omega-post <keygen|seal|verify|admit|send-gate|sanitize|ingest-mail|cortex-sync|peer-serve|peer-send|discover|edge-serve|selftest> ...\n"
+text t_usage "usage: omega-post <keygen|seal|verify|admit|send-gate|sanitize|ingest-mail|cortex-sync|peer-serve|peer-send|discover|edge-serve|hud-serve|selftest> ...\n"
 
 fn op_str_eq a view uchar * alen ulong b view uchar * blen ulong to bool
   if ne alen blen
@@ -514,6 +514,9 @@ fn main to int
   end
   if op_str_eq part cmd 0 un un part t_cmd_esrv 0 len t_cmd_esrv len t_cmd_esrv
     ret op_cmd_edge_serve
+  end
+  if op_str_eq part cmd 0 un un part t_cmd_hud 0 len t_cmd_hud len t_cmd_hud
+    ret op_cmd_hud_serve
   end
   if op_str_eq part cmd 0 un un part t_cmd_self 0 len t_cmd_self len t_cmd_self
     ret op_cmd_selftest

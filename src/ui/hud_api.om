@@ -1,0 +1,723 @@
+note omega-post/src/ui/hud_api.om: Loopback-only HUD & Omega Studio HTTP/JSON API (Pure OM-2).
+note Serves zero-tracker local web assets + 3-plane ledgers + SHA-256-locked human approval + 1-click cap mint/revoke.
+note CLI: omega-post hud-serve <port> <caps_tsv> <store_dir> <drafts_dir> <web_dir> <max_reqs>
+
+text t_cmd_hud "hud-serve"
+
+text t_hd_g_root "get / "
+text t_hd_g_idx "get /index.html "
+text t_hd_g_tok "get /tokens.css "
+text t_hd_g_css "get /hud.css "
+text t_hd_g_js "get /hud.mjs "
+text t_hd_g_sp "get /studio-panel.mjs "
+text t_hd_g_svg "get /aienos-mark.svg "
+text t_hd_g_hlth "get /api/post/health "
+text t_hd_g_util "get /api/post/utility "
+text t_hd_g_dec "get /api/post/decisions "
+text t_hd_g_sal "get /api/post/salon "
+text t_hd_g_quar "get /api/post/quarantine "
+text t_hd_g_caps "get /api/post/caps "
+text t_hd_p_app "post /api/post/approve "
+text t_hd_p_mnt "post /api/post/cap/mint "
+text t_hd_p_rev "post /api/post/cap/revoke "
+
+text t_hd_ct_css "Content-Type: text/css; charset=utf-8"
+text t_hd_ct_js "Content-Type: text/javascript; charset=utf-8"
+text t_hd_ct_svg "Content-Type: image/svg+xml"
+text t_hd_csp "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'"
+text t_hd_h201 "HTTP/1.1 201 Created"
+
+text t_hd_f_idx "/index.html"
+text t_hd_f_tok "/tokens.css"
+text t_hd_f_css "/hud.css"
+text t_hd_f_js "/hud.mjs"
+text t_hd_f_sp "/studio-panel.mjs"
+text t_hd_f_svg "/aienos-mark.svg"
+text t_hd_f_appr "/approvals.jsonl"
+text t_hd_tmp_suf ".tmp"
+
+text t_hd_b_hlth "{\"service\":\"omega-post-hud\",\"status\":\"ok\",\"omcg01_send_lock\":true}\n"
+text t_hd_b_empty "[]\n"
+text t_hd_b_mism "{\"ok\":false,\"error\":\"draft_sha256_mismatch\",\"omcg01\":\"blocked\"}\n"
+text t_hd_b_badid "{\"ok\":false,\"error\":\"invalid_draft_id\"}\n"
+text t_hd_b_nf "{\"ok\":false,\"error\":\"not_found\"}\n"
+
+text t_hd_k_sha "\"expected_sha256\""
+text t_hd_k_act "\"action\""
+text t_hd_k_lbl "\"label\""
+text t_hd_k_pre "\"preset\""
+text t_hd_k_cid "\"cap_id\""
+
+text t_hd_pr_v90 "vendor_90d"
+text t_hd_pr_one "one_time"
+text t_hd_pr_hum "trusted_human"
+text t_hd_pr_drd "droid_peer"
+
+text t_hd_row_v90 "\t0\t01\t20\t7776000000000000\t0\t0\t0\n"
+text t_hd_row_one "\t0\t01\t3\t6048000000000000\t0\t0\t0\n"
+text t_hd_row_hum "\t2\tff\t100\t0\t3\t0\t0\n"
+text t_hd_row_drd "\t0\tff\t50\t0\t2\t0\t0\n"
+
+text t_hd_ap1 "{\"ok\":true,\"id\":\""
+text t_hd_ap2 "\",\"action\":\""
+text t_hd_ap3 "\",\"draft_sha256\":\""
+text t_hd_ap4 "\",\"omcg01_verified\":true}\n"
+
+text t_hd_mn1 "{\"ok\":true,\"cap_id\":\""
+text t_hd_mn2 "\",\"label\":\""
+text t_hd_mn3 "\",\"revoked\":0}\n"
+
+text t_hd_rv1 "{\"ok\":true,\"cap_id\":\""
+text t_hd_rv2 "\",\"revoked\":1}\n"
+
+text t_hd_cj1 "{\"cap_id\":\""
+text t_hd_cj2 "\",\"label\":\""
+text t_hd_cj3 "\",\"max_plane\":"
+text t_hd_cj4 ",\"allowed_intents\":\""
+text t_hd_cj5 "\",\"rate_limit\":"
+text t_hd_cj6 ",\"autonomy_mode\":"
+text t_hd_cj7 ",\"bond_min_bits\":"
+text t_hd_cj8 ",\"revoked\":"
+
+note ctype_id: 0=json, 1=html, 2=css, 3=js, 4=svg.
+fn op_hud_reply cfd int status view uchar * ctype_id ulong body view uchar * to void
+  hdr = new uchar 8192 0
+  nb = new uchar 32 0
+  blen = len body
+  hn = ulong 0
+  hn = op_sbuf_app hdr hn status
+  hn = op_sbuf_crlf hdr hn
+  if eq ctype_id 1
+    hn = op_sbuf_app hdr hn part t_eg_ct_h 0 len t_eg_ct_h
+  else
+    if eq ctype_id 2
+      hn = op_sbuf_app hdr hn part t_hd_ct_css 0 len t_hd_ct_css
+    else
+      if eq ctype_id 3
+        hn = op_sbuf_app hdr hn part t_hd_ct_js 0 len t_hd_ct_js
+      else
+        if eq ctype_id 4
+          hn = op_sbuf_app hdr hn part t_hd_ct_svg 0 len t_hd_ct_svg
+        else
+          hn = op_sbuf_app hdr hn part t_eg_ct_j 0 len t_eg_ct_j
+        end
+      end
+    end
+  end
+  hn = op_sbuf_crlf hdr hn
+  hn = op_sbuf_app hdr hn part t_hd_csp 0 len t_hd_csp
+  hn = op_sbuf_crlf hdr hn
+  hn = op_sbuf_app hdr hn part t_cx_h4 0 len t_cx_h4
+  kl = op_fmt_u64 blen part nb 0 32
+  hn = op_sbuf_app hdr hn part nb 0 kl
+  hn = op_sbuf_crlf hdr hn
+  hn = op_sbuf_app hdr hn part t_cx_h5 0 len t_cx_h5
+  hn = op_sbuf_crlf hdr hn
+  hn = op_sbuf_crlf hdr hn
+  ok1 = op_net_write_exact cfd part hdr 0 hn hn
+  ok2 = op_net_write_exact cfd body blen
+end
+
+fn op_hud_200 cfd int ctype_id ulong body view uchar * to void
+  op_hud_reply cfd part t_eg_h200 0 len t_eg_h200 ctype_id body
+end
+
+fn op_hud_201 cfd int body view uchar * to void
+  op_hud_reply cfd part t_hd_h201 0 len t_hd_h201 0 body
+end
+
+fn op_hud_400 cfd int to void
+  op_hud_reply cfd part t_eg_h400 0 len t_eg_h400 0 part t_hd_b_badid 0 len t_hd_b_badid
+end
+
+fn op_hud_404 cfd int to void
+  op_hud_reply cfd part t_eg_h404 0 len t_eg_h404 0 part t_hd_b_nf 0 len t_hd_b_nf
+end
+
+fn op_hud_409 cfd int to void
+  op_hud_reply cfd part t_eg_h409 0 len t_eg_h409 0 part t_hd_b_mism 0 len t_hd_b_mism
+end
+
+fn op_hud_serve_file cfd int wdir view uchar 512 wlen ulong fname view uchar * ctype_id ulong to void
+  pbuf = new uchar 512 0
+  fbuf = new uchar 65536 0
+  pn = ulong 0
+  pn = op_buf_app pbuf pn part wdir 0 wlen wlen
+  pn = op_buf_app pbuf pn fname len fname
+  rn = op_read_file part pbuf 0 pn pn part fbuf 0 65536 65536
+  if lt rn 0
+    op_hud_404 cfd
+    ret
+  end
+  op_hud_200 cfd ctype_id part fbuf 0 ulong rn
+end
+
+note Convert JSONL lines in src[0..slen) into a valid JSON array "[line1,line2]\n" in dst.
+fn op_jsonl_to_array src view uchar 65536 slen ulong dst edit uchar 65536 to ulong
+  outn = ulong 0
+  put dst 0 uchar 91
+  outn = 1
+  first = true
+  pos = ulong 0
+  while lt pos slen bound 65536
+    ls = pos
+    while lt pos slen bound 65536
+      if eq get src pos uchar 10
+        break
+      end
+      pos = add pos 1
+    end
+    lend = pos
+    if gt lend ls
+      if eq get src sub lend 1 uchar 13
+        lend = sub lend 1
+      end
+    end
+    llen = sub lend ls
+    if gt llen 0
+      if not first
+        if lt outn 65532
+          put dst outn uchar 44
+          outn = add outn 1
+        end
+      end
+      first = false
+      for i ulong llen bound 65536
+        if lt outn 65532
+          put dst outn get src add ls i
+          outn = add outn 1
+        end
+      end
+    end
+    if lt pos slen
+      pos = add pos 1
+    end
+  end
+  put dst outn uchar 93
+  put dst add outn 1 uchar 10
+  ret add outn 2
+end
+
+fn op_hud_serve_plane cfd int sdir view uchar 512 slen ulong route ulong to void
+  pbuf = new uchar 512 0
+  raw = new uchar 65536 0
+  arr = new uchar 65536 0
+  pn = op_ledger_path_for part sdir 0 slen route pbuf
+  rn = op_read_file part pbuf 0 pn pn part raw 0 65536 65536
+  if le rn 0
+    op_hud_200 cfd 0 part t_hd_b_empty 0 len t_hd_b_empty
+    ret
+  end
+  an = op_jsonl_to_array raw ulong rn arr
+  op_hud_200 cfd 0 part arr 0 an
+end
+
+fn op_caps_row_json line view uchar * llen ulong dst edit uchar 65536 cur ulong to ulong
+  fb = new uchar 128 0
+  jb = new uchar 8192 0
+  jn = ulong 0
+  fn0 = op_tsv_field line llen 0 fb
+  if ne fn0 32
+    ret cur
+  end
+  jn = op_sbuf_app jb jn part t_hd_cj1 0 len t_hd_cj1
+  jn = op_sbuf_app jb jn part fb 0 fn0
+  jn = op_sbuf_app jb jn part t_hd_cj2 0 len t_hd_cj2
+  fn1 = op_tsv_field line llen 1 fb
+  jn = op_json_esc_app jb jn part fb 0 fn1 64
+  jn = op_sbuf_app jb jn part t_hd_cj3 0 len t_hd_cj3
+  fn2 = op_tsv_field line llen 2 fb
+  jn = op_sbuf_app jb jn part fb 0 fn2
+  jn = op_sbuf_app jb jn part t_hd_cj4 0 len t_hd_cj4
+  fn3 = op_tsv_field line llen 3 fb
+  jn = op_sbuf_app jb jn part fb 0 fn3
+  jn = op_sbuf_app jb jn part t_hd_cj5 0 len t_hd_cj5
+  fn4 = op_tsv_field line llen 4 fb
+  jn = op_sbuf_app jb jn part fb 0 fn4
+  jn = op_sbuf_app jb jn part t_hd_cj6 0 len t_hd_cj6
+  fn6 = op_tsv_field line llen 6 fb
+  jn = op_sbuf_app jb jn part fb 0 fn6
+  jn = op_sbuf_app jb jn part t_hd_cj7 0 len t_hd_cj7
+  fn7 = op_tsv_field line llen 7 fb
+  jn = op_sbuf_app jb jn part fb 0 fn7
+  jn = op_sbuf_app jb jn part t_hd_cj8 0 len t_hd_cj8
+  fn8 = op_tsv_field line llen 8 fb
+  jn = op_sbuf_app jb jn part fb 0 fn8
+  if lt add cur add jn 1 65532
+    for i ulong jn bound 8192
+      put dst add cur i get jb i
+    end
+    put dst add cur jn uchar 125
+    ret add cur add jn 1
+  end
+  ret cur
+end
+
+fn op_hud_serve_caps cfd int cpath view uchar 512 clen ulong to void
+  tsv = new uchar 65536 0
+  arr = new uchar 65536 0
+  tn = op_read_file part cpath 0 clen clen part tsv 0 65536 65536
+  if le tn 0
+    op_hud_200 cfd 0 part t_hd_b_empty 0 len t_hd_b_empty
+    ret
+  end
+  put arr 0 uchar 91
+  outn = ulong 1
+  first = true
+  pos = ulong 0
+  tlen = ulong tn
+  while lt pos tlen bound 65536
+    ls = pos
+    while lt pos tlen bound 65536
+      if eq get tsv pos uchar 10
+        break
+      end
+      pos = add pos 1
+    end
+    lend = pos
+    if gt lend ls
+      if eq get tsv sub lend 1 uchar 13
+        lend = sub lend 1
+      end
+    end
+    llen = sub lend ls
+    if and gt llen 0 ne get tsv ls uchar 35
+      if not first
+        put arr outn uchar 44
+        outn = add outn 1
+      end
+      prevn = outn
+      outn = op_caps_row_json part tsv ls llen llen arr outn
+      if gt outn prevn
+        first = false
+      else
+        if not first
+          outn = sub outn 1
+        end
+      end
+    end
+    if lt pos tlen
+      pos = add pos 1
+    end
+  end
+  put arr outn uchar 93
+  put arr add outn 1 uchar 10
+  op_hud_200 cfd 0 part arr 0 add outn 2
+end
+
+note Safe identifier check: only [A-Za-z0-9._-] and no ".." (refuses path traversal).
+fn op_safe_id s view uchar * to bool
+  n = len s
+  if or eq n 0 gt n 96
+    ret false
+  end
+  for i ulong n bound 96
+    c = get s i
+    okc = or and ge c uchar 48 le c uchar 57 or and ge c uchar 65 le c uchar 90 or and ge c uchar 97 le c uchar 122 or eq c uchar 45 or eq c uchar 95 eq c uchar 46
+    if not okc
+      ret false
+    end
+    if and eq c uchar 46 lt add i 1 n
+      if eq get s add i 1 uchar 46
+        ret false
+      end
+    end
+  end
+  ret true
+end
+
+fn op_hash_file_sha pbuf view uchar 512 pn ulong calcb edit uchar 32 to bool
+  dbuf = new uchar 65536 0
+  dn = op_read_file part pbuf 0 pn pn part dbuf 0 65536 65536
+  if le dn 0
+    ret false
+  end
+  sha256_hash part dbuf 0 ulong dn calcb
+  ret true
+end
+
+fn op_hud_check_draft_sha ddir view uchar 512 dlen ulong idb view uchar 128 ilen ulong exhex view uchar 64 to int
+  pbuf = new uchar 512 0
+  calcb = new uchar 32 0
+  exb = new uchar 32 0
+  if not op_hex_dec part exhex 0 64 part exb 0 32 32
+    ret 400
+  end
+  pn = op_build_draft_path ddir dlen idb ilen pbuf
+  if not op_hash_file_sha pbuf pn calcb
+    ret 404
+  end
+  if not ot_ct_eq32 calcb exb
+    ret 409
+  end
+  ret 200
+end
+
+fn op_hud_emit_appr cfd int idb view uchar 128 act view uchar 32 exhex view uchar 64 lens view ulong 3 to void
+  sdir = new uchar 512 0
+  pbuf = new uchar 512 0
+  jbuf = new uchar 8192 0
+  jn = ulong 0
+  jn = op_sbuf_app jbuf jn part t_hd_ap1 0 len t_hd_ap1
+  jn = op_json_esc_app jbuf jn part idb 0 get lens 0 96
+  jn = op_sbuf_app jbuf jn part t_hd_ap2 0 len t_hd_ap2
+  jn = op_json_esc_app jbuf jn part act 0 get lens 1 24
+  jn = op_sbuf_app jbuf jn part t_hd_ap3 0 len t_hd_ap3
+  jn = op_sbuf_app jbuf jn part exhex 0 64
+  jn = op_sbuf_app jbuf jn part t_hd_ap4 0 len t_hd_ap4
+  ns = op_get_arg 4 sdir
+  if gt ns 0
+    apn = ulong 0
+    apn = op_buf_app pbuf apn part sdir 0 ulong ns ulong ns
+    apn = op_buf_app pbuf apn part t_hd_f_appr 0 len t_hd_f_appr len t_hd_f_appr
+    oka = op_append_file part pbuf 0 apn apn part jbuf 0 jn jn
+  end
+  op_hud_200 cfd 0 part jbuf 0 jn
+end
+
+fn op_jget_id body view uchar * dst edit uchar 128 to ulong
+  ret op_json_get_str body part t_mb_kid 0 len t_mb_kid part dst 0 128
+end
+
+fn op_jget_sha body view uchar * dst edit uchar 64 to ulong
+  ret op_json_get_str body part t_hd_k_sha 0 len t_hd_k_sha part dst 0 64
+end
+
+fn op_jget_act body view uchar * dst edit uchar 32 to ulong
+  ret op_json_get_str body part t_hd_k_act 0 len t_hd_k_act part dst 0 32
+end
+
+fn op_jget_lbl body view uchar * dst edit uchar 128 to ulong
+  ret op_json_get_str body part t_hd_k_lbl 0 len t_hd_k_lbl part dst 0 128
+end
+
+fn op_jget_pre body view uchar * dst edit uchar 64 to ulong
+  ret op_json_get_str body part t_hd_k_pre 0 len t_hd_k_pre part dst 0 64
+end
+
+fn op_jget_cid body view uchar * dst edit uchar 32 to ulong
+  ret op_json_get_str body part t_hd_k_cid 0 len t_hd_k_cid part dst 0 32
+end
+
+fn op_parse_appr_req body view uchar * idb edit uchar 128 exhex edit uchar 64 act edit uchar 32 alens edit ulong 3 to bool
+  in0 = op_jget_id body idb
+  en0 = op_jget_sha body exhex
+  an0 = op_jget_act body act
+  if or not op_safe_id part idb 0 in0 or ne en0 64 eq an0 0
+    ret false
+  end
+  put alens 0 in0
+  put alens 1 an0
+  put alens 2 en0
+  ret true
+end
+
+note Verify draft file SHA-256 against expected_sha256 in constant time, append receipt, reply 200 or 409.
+fn op_hud_handle_approve cfd int body view uchar * ddir view uchar 512 dlen ulong to void
+  idb = new uchar 128 0
+  exhex = new uchar 64 0
+  act = new uchar 32 0
+  alens = new ulong 3 0
+  if not op_parse_appr_req body idb exhex act alens
+    op_hud_400 cfd
+    ret
+  end
+  st = op_hud_check_draft_sha ddir dlen idb get alens 0 exhex
+  if eq st 400
+    op_hud_400 cfd
+    ret
+  end
+  if eq st 404
+    op_hud_404 cfd
+    ret
+  end
+  if eq st 409
+    op_hud_409 cfd
+    ret
+  end
+  op_hud_emit_appr cfd idb act exhex alens
+end
+
+fn op_parse_mint_req body view uchar * lbl edit uchar 128 pre edit uchar 64 mlens edit ulong 2 to bool
+  ln = op_jget_lbl body lbl
+  pn = op_jget_pre body pre
+  if or not op_safe_id part lbl 0 ln eq pn 0
+    ret false
+  end
+  put mlens 0 ln
+  put mlens 1 pn
+  ret true
+end
+
+fn op_mint_build_row hx view uchar 32 lbl view uchar 128 pre view uchar 64 mlens view ulong 2 row edit uchar 8192 to ulong
+  ln = get mlens 0
+  pn = get mlens 1
+  rn = ulong 0
+  rn = op_sbuf_app row rn part hx 0 32
+  put row rn uchar 9
+  rn = add rn 1
+  rn = op_sbuf_app row rn part lbl 0 ln
+  if op_str_eq part pre 0 pn pn part t_hd_pr_one 0 len t_hd_pr_one len t_hd_pr_one
+    ret op_sbuf_app row rn part t_hd_row_one 0 len t_hd_row_one
+  end
+  if op_str_eq part pre 0 pn pn part t_hd_pr_hum 0 len t_hd_pr_hum len t_hd_pr_hum
+    ret op_sbuf_app row rn part t_hd_row_hum 0 len t_hd_row_hum
+  end
+  if op_str_eq part pre 0 pn pn part t_hd_pr_drd 0 len t_hd_pr_drd len t_hd_pr_drd
+    ret op_sbuf_app row rn part t_hd_row_drd 0 len t_hd_row_drd
+  end
+  ret op_sbuf_app row rn part t_hd_row_v90 0 len t_hd_row_v90
+end
+
+fn op_rand_hex16 hx edit uchar 32 to bool
+  rb = new uchar 16 0
+  if ne random rb 0 16 0 16
+    ret false
+  end
+  op_hex_enc part rb 0 16 16 part hx 0 32
+  ret true
+end
+
+fn op_append_cap_row cpath view uchar 512 clen ulong row view uchar 8192 rn ulong to void
+  oka = op_append_file part cpath 0 clen clen part row 0 rn rn
+end
+
+note 1-click mint scoped capability via getrandom and append to caps.tsv.
+fn op_hud_handle_mint cfd int body view uchar * cpath view uchar 512 clen ulong to void
+  lbl = new uchar 128 0
+  pre = new uchar 64 0
+  hx = new uchar 32 0
+  mlens = new ulong 2 0
+  row = new uchar 8192 0
+  if not op_parse_mint_req body lbl pre mlens
+    op_hud_400 cfd
+    ret
+  end
+  if not op_rand_hex16 hx
+    op_hud_400 cfd
+    ret
+  end
+  rn = op_mint_build_row hx lbl pre mlens row
+  op_append_cap_row cpath clen row rn
+  jn = ulong 0
+  jn = op_sbuf_app row jn part t_hd_mn1 0 len t_hd_mn1
+  jn = op_sbuf_app row jn part hx 0 32
+  jn = op_sbuf_app row jn part t_hd_mn2 0 len t_hd_mn2
+  jn = op_json_esc_app row jn part lbl 0 get mlens 0 64
+  jn = op_sbuf_app row jn part t_hd_mn3 0 len t_hd_mn3
+  op_hud_201 cfd part row 0 jn
+end
+
+note Rewrite caps.tsv atomically setting revoked=1 on matching cap_id.
+fn op_revoke_rewrite tsv view uchar 65536 tlen ulong target view uchar 32 dst edit uchar 65536 found edit ulong 1 to ulong
+  outn = ulong 0
+  pos = ulong 0
+  put found 0 0
+  while lt pos tlen bound 65536
+    ls = pos
+    while lt pos tlen bound 65536
+      if eq get tsv pos uchar 10
+        break
+      end
+      pos = add pos 1
+    end
+    lend = pos
+    llen = sub lend ls
+    matched = false
+    if ge llen 34
+      if op_str_eq part tsv ls 32 32 part target 0 32 32
+        matched = true
+        put found 0 1
+      end
+    end
+    for i ulong llen bound 1024
+      c = get tsv add ls i
+      if and matched eq add i 1 llen
+        c = uchar 49
+      end
+      if lt outn 65534
+        put dst outn c
+        outn = add outn 1
+      end
+    end
+    if lt pos tlen
+      if lt outn 65535
+        put dst outn uchar 10
+        outn = add outn 1
+      end
+      pos = add pos 1
+    end
+  end
+  ret outn
+end
+
+fn op_revoke_atomic_write cpath view uchar 512 clen ulong dst view uchar 65536 on ulong to void
+  p_tmp = new uchar 512 0
+  rpk = new uchar 1040 0
+  ptn = ulong 0
+  ptn = op_buf_app p_tmp ptn part cpath 0 clen clen
+  ptn = op_buf_app p_tmp ptn part t_hd_tmp_suf 0 len t_hd_tmp_suf len t_hd_tmp_suf
+  okw = op_write_file part p_tmp 0 ptn ptn part dst 0 on on
+  rlen = op_pack_rename p_tmp ptn cpath clen rpk
+  rn = renames rpk 0 rlen 0
+end
+
+fn op_read_tsv_file cpath view uchar 512 clen ulong tsv edit uchar 65536 to long
+  ret op_read_file part cpath 0 clen clen part tsv 0 65536 65536
+end
+
+fn op_hud_handle_revoke cfd int body view uchar * cpath view uchar 512 clen ulong to void
+  cid = new uchar 32 0
+  tsv = new uchar 65536 0
+  dst = new uchar 65536 0
+  found = new ulong 1 0
+  jbuf = new uchar 8192 0
+  cn = op_jget_cid body cid
+  if ne cn 32
+    op_hud_400 cfd
+    ret
+  end
+  tn = op_read_tsv_file cpath clen tsv
+  if le tn 0
+    op_hud_404 cfd
+    ret
+  end
+  on = op_revoke_rewrite tsv ulong tn cid dst found
+  if eq get found 0 0
+    op_hud_404 cfd
+    ret
+  end
+  op_revoke_atomic_write cpath clen dst on
+  jn = ulong 0
+  jn = op_sbuf_app jbuf jn part t_hd_rv1 0 len t_hd_rv1
+  jn = op_sbuf_app jbuf jn part cid 0 32
+  jn = op_sbuf_app jbuf jn part t_hd_rv2 0 len t_hd_rv2
+  op_hud_200 cfd 0 part jbuf 0 jn
+end
+
+fn op_hud_dispatch_static cfd int req view uchar 66048 hend ulong wdir view uchar 512 wlen ulong to bool
+  if or op_ci_at part req 0 hend 0 part t_hd_g_root 0 len t_hd_g_root op_ci_at part req 0 hend 0 part t_hd_g_idx 0 len t_hd_g_idx
+    op_hud_serve_file cfd wdir wlen part t_hd_f_idx 0 len t_hd_f_idx 1
+    ret true
+  end
+  if op_ci_at part req 0 hend 0 part t_hd_g_tok 0 len t_hd_g_tok
+    op_hud_serve_file cfd wdir wlen part t_hd_f_tok 0 len t_hd_f_tok 2
+    ret true
+  end
+  if op_ci_at part req 0 hend 0 part t_hd_g_css 0 len t_hd_g_css
+    op_hud_serve_file cfd wdir wlen part t_hd_f_css 0 len t_hd_f_css 2
+    ret true
+  end
+  if op_ci_at part req 0 hend 0 part t_hd_g_js 0 len t_hd_g_js
+    op_hud_serve_file cfd wdir wlen part t_hd_f_js 0 len t_hd_f_js 3
+    ret true
+  end
+  if op_ci_at part req 0 hend 0 part t_hd_g_sp 0 len t_hd_g_sp
+    op_hud_serve_file cfd wdir wlen part t_hd_f_sp 0 len t_hd_f_sp 3
+    ret true
+  end
+  if op_ci_at part req 0 hend 0 part t_hd_g_svg 0 len t_hd_g_svg
+    op_hud_serve_file cfd wdir wlen part t_hd_f_svg 0 len t_hd_f_svg 4
+    ret true
+  end
+  ret false
+end
+
+fn op_hud_dispatch_api cfd int req view uchar 66048 pk ulong to void
+  cpath = new uchar 512 0
+  sdir = new uchar 512 0
+  ddir = new uchar 512 0
+  lens2 = new ulong 2 0
+  hend = shr pk 32
+  tot = and pk 4294967295
+  nc = op_get_arg 3 cpath
+  ns = op_get_arg 4 sdir
+  nd = op_get_arg 5 ddir
+  if op_ci_at part req 0 hend 0 part t_hd_g_hlth 0 len t_hd_g_hlth
+    op_hud_200 cfd 0 part t_hd_b_hlth 0 len t_hd_b_hlth
+    ret
+  end
+  if op_ci_at part req 0 hend 0 part t_hd_g_util 0 len t_hd_g_util
+    op_hud_serve_plane cfd sdir ulong ns OP_ROUTE_UTILITY
+    ret
+  end
+  if op_ci_at part req 0 hend 0 part t_hd_g_dec 0 len t_hd_g_dec
+    op_hud_serve_plane cfd sdir ulong ns OP_ROUTE_DECISION
+    ret
+  end
+  if op_ci_at part req 0 hend 0 part t_hd_g_sal 0 len t_hd_g_sal
+    op_hud_serve_plane cfd sdir ulong ns OP_ROUTE_SALON
+    ret
+  end
+  if op_ci_at part req 0 hend 0 part t_hd_g_quar 0 len t_hd_g_quar
+    op_hud_serve_plane cfd sdir ulong ns OP_ROUTE_QUARANTINE
+    ret
+  end
+  if op_ci_at part req 0 hend 0 part t_hd_g_caps 0 len t_hd_g_caps
+    op_hud_serve_caps cfd cpath ulong nc
+    ret
+  end
+  if op_ci_at part req 0 hend 0 part t_hd_p_app 0 len t_hd_p_app
+    op_hud_handle_approve cfd part req hend sub tot hend ddir ulong nd
+    ret
+  end
+  if op_ci_at part req 0 hend 0 part t_hd_p_mnt 0 len t_hd_p_mnt
+    op_hud_handle_mint cfd part req hend sub tot hend cpath ulong nc
+    ret
+  end
+  if op_ci_at part req 0 hend 0 part t_hd_p_rev 0 len t_hd_p_rev
+    op_hud_handle_revoke cfd part req hend sub tot hend cpath ulong nc
+    ret
+  end
+  op_http_404 cfd
+end
+
+fn op_hud_handle_conn cfd int wdir view uchar 512 wlen ulong to void
+  req = new uchar 66048 0
+  pk = op_http_read_req cfd req
+  if eq pk 0
+    ret
+  end
+  hend = shr pk 32
+  if op_hud_dispatch_static cfd req hend wdir wlen
+    ret
+  end
+  op_hud_dispatch_api cfd req pk
+end
+
+note CLI: omega-post hud-serve <port> <caps_tsv> <store_dir> <drafts_dir> <web_dir> <max_reqs>
+fn op_cmd_hud_serve to int
+  wdir = new uchar 512 0
+  ok = new ulong 1 0
+  if lt argcnt 8
+    ret 1
+  end
+  port = op_arg_u64 2 ok
+  if or eq get ok 0 0 eq port 0
+    ret 1
+  end
+  nw = op_get_arg 6 wdir
+  if le nw 0
+    ret 1
+  end
+  maxr = op_arg_u64 7 ok
+  if or eq get ok 0 0 eq maxr 0
+    ret 1
+  end
+  lfd = op_net_listen_loopback port
+  if lt lfd 0
+    ret 15
+  end
+  cnt = ulong 0
+  while lt cnt maxr bound 4096
+    cfd = accept lfd 0
+    if lt cfd 0
+      break
+    end
+    op_hud_handle_conn int cfd wdir ulong nw
+    cl = fclose int cfd
+    cnt = add cnt 1
+  end
+  cll = fclose lfd
+  ret 0
+end
