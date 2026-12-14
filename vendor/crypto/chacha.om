@@ -1,0 +1,62 @@
+note omtls ChaCha20 driver layer (RFC 8439 2.4, 2.6): the stream over any length and the Poly1305 one-time key.
+note Loops and indices depend only on lengths; key and data bytes only reach the CT core.
+fn ot_cc_cpy64 d view uchar * p ulong m ulong b edit uchar 64 to void
+for i ulong m
+put b i get d add p i
+end
+end
+fn ot_cc_put64 b view uchar 64 d edit uchar * p ulong m ulong to void
+for i ulong m
+put d add p i get b i
+end
+end
+note buf ^= the ChaCha20 keystream for key and nonce kn (bytes 0..31 key, 32..43 nonce) from block counter ctr.
+fn ot_cc_xor kn view uchar 44 ctr uint buf edit uchar * to void
+st = new uint 16 0
+x = new uint 16 0
+b = new uchar 64 0
+ot_cc_kn st kn ctr
+n = len buf
+p = ulong 0
+while lt p n bound 9223372036854775807
+ot_cc_blk st x
+m = sub n p
+if gt m 64
+m = 64
+end
+ot_cc_cpy64 buf p m b
+ot_cc_x64 x b
+ot_cc_put64 b buf p m
+p = add p m
+put st 12 add get st 12 1
+end
+for i ulong 16 unroll
+put st i 0
+put x i 0
+end
+for i ulong 64 unroll
+put b i 0
+end
+end
+note The 64-byte keystream block at counter ctr (RFC 8439 2.3), and the Poly1305 key (2.6: block 0, first 32 bytes).
+fn ot_cc_block kn view uchar 44 ctr uint o edit uchar 64 to void
+st = new uint 16 0
+x = new uint 16 0
+ot_cc_kn st kn ctr
+ot_cc_blk st x
+ot_cc_ser x o
+for i ulong 16 unroll
+put st i 0
+put x i 0
+end
+end
+fn ot_cc_pk kn view uchar 44 pk edit uchar 32 to void
+b = new uchar 64 0
+ot_cc_block kn 0 b
+for i ulong 32 unroll
+put pk i get b i
+end
+for i ulong 64 unroll
+put b i 0
+end
+end

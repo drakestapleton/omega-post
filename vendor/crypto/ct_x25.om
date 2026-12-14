@@ -1,0 +1,566 @@
+note omtls X25519 constant-time core (RFC 7748 section 5): Montgomery ladder over GF(2^255 - 19).
+note A field element is 16 unsigned 16-bit limbs (value sum l_k 2^(16k)) in one slot of f (ulong 512, 32 slots of
+note 16 words; slot s at 16 s; slot 31 is the product scratch). Each field function works on fixed slots, written
+note out per slot combination so every index is a constant (a slot passed as an argument would be a run-time index).
+note A product limb k is sum_i a_i b_((k-i) mod 16) times 38 when i > k (2^256 = 38 mod p), formed in slot 31, carried
+note twice, then copied to its slot (so a square may be in place).
+note Bounds: carried limbs are < 2^16 + 38; add / sub (a + 4p - b) outputs are < 2^19 and only feed products.
+note wolfram: 16*(2^19)^2*39 < 2^64 -> True (log2 = 47.29); (2^16+38)*121665 < 2^36 -> True;
+note wolfram: Mod[2^256, 2^255-19] = 38; p and 4p limb vectors {ffed, ffff x14, 7fff} (x4) -> True;
+note wolfram: 2^255 - 21 == (2^250 - 1) 2^5 + 11 -> True (the inversion chain below); 2^256 - 2p = 38.
+note Limb k of p: 65535 - 18 [k = 0] - 32768 [k = 15]; of 4p: four times that. [k = 0] is shr sub k 1 63 and
+note [k = 15] is and shr add k 1 4 1 for k < 16.
+fn ot_x25_p1 k ulong to ulong inline
+a = mul 18 shr sub k 1 63
+b = mul 32768 and shr add k 1 4 1
+ret sub sub 65535 a b
+end
+fn ot_x25_p4 k ulong to ulong inline
+ret shl ot_x25_p1 k 2
+end
+note Two carry passes over slot 31 (the carry out of limb 15 re-enters limb 0 times 38).
+fn ot_x25_c31 f edit ulong 512 to void
+for p ulong 2 unroll
+c = ulong 0
+for k ulong 16 unroll
+v = add get f add 496 k c
+put f add 496 k and v 65535
+c = shr v 16
+end
+put f 496 add get f 496 mul c 38
+end
+end
+note slot 14 = 121665 * slot 9 (a24 of RFC 7748 5), carried.
+fn ot_x25_t14_9 f edit ulong 512 to void
+for k ulong 16 unroll
+put f add 496 k mul get f add 144 k 121665
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 224 k get f add 496 k
+end
+end
+note cswap (RFC 7748 5): exchange (x2, z2) with (x3, z3) when b is 1, by mask, with no branch.
+fn ot_x25_cs f edit ulong 512 b ulong to void
+m = neg b
+for k ulong 32 unroll
+x = and xor get f add 16 k get f add 48 k m
+put f add 16 k xor get f add 16 k x
+put f add 48 k xor get f add 48 k x
+end
+end
+note One ladder step: swap by b, then (slots) A5 = x2 + z2, AA6, B7 = x2 - z2, BB8, E9 = AA - BB, C10 = x3 + z3,
+note D11 = x3 - z3, DA12, CB13, x3 = (DA + CB)^2, z3 = x1 (DA - CB)^2, x2 = AA BB, z2 = E (AA + a24 E).
+note Slots: 0 x1, 1 x2, 2 z2, 3 x3, 4 z3, 14 and 15 temporaries.
+fn ot_x25_step f edit ulong 512 b ulong to void
+ot_x25_cs f b
+ot_x25_a5_1_2 f
+ot_x25_m6_5_5 f
+ot_x25_s7_1_2 f
+ot_x25_m8_7_7 f
+ot_x25_s9_6_8 f
+ot_x25_a10_3_4 f
+ot_x25_s11_3_4 f
+ot_x25_m12_11_5 f
+ot_x25_m13_10_7 f
+ot_x25_a14_12_13 f
+ot_x25_m3_14_14 f
+ot_x25_s15_12_13 f
+ot_x25_m14_15_15 f
+ot_x25_m4_0_14 f
+ot_x25_m1_6_8 f
+ot_x25_t14_9 f
+ot_x25_a15_6_14 f
+ot_x25_m2_9_15 f
+end
+note 1/z2 = z2^(p - 2) = z2^(2^255 - 21) into slot 5: z^2 (16), z^8, z^9 (17), z^11 (16), z^22, 2^5-1 (17), then
+note 2^10-1, 2^20-1, 2^40-1, 2^50-1, 2^100-1, 2^200-1, 2^250-1 by in-place squarings, then 2^255-32 times z^11.
+fn ot_x25_inv f edit ulong 512 to void
+ot_x25_m16_2_2 f
+ot_x25_m17_16_16 f
+ot_x25_m17_17_17 f
+ot_x25_m17_17_2 f
+ot_x25_m16_16_17 f
+ot_x25_m18_16_16 f
+ot_x25_m17_17_18 f
+ot_x25_m18_17_17 f
+for i ulong 4 unroll
+ot_x25_m18_18_18 f
+end
+ot_x25_m17_18_17 f
+ot_x25_m18_17_17 f
+for i ulong 9 unroll
+ot_x25_m18_18_18 f
+end
+ot_x25_m18_18_17 f
+ot_x25_m19_18_18 f
+for i ulong 19 unroll
+ot_x25_m19_19_19 f
+end
+ot_x25_m18_19_18 f
+for i ulong 10 unroll
+ot_x25_m18_18_18 f
+end
+ot_x25_m17_18_17 f
+ot_x25_m18_17_17 f
+for i ulong 49 unroll
+ot_x25_m18_18_18 f
+end
+ot_x25_m18_18_17 f
+ot_x25_m19_18_18 f
+for i ulong 3 unroll
+for j ulong 33 unroll
+ot_x25_m19_19_19 f
+end
+end
+ot_x25_m18_19_18 f
+for i ulong 50 unroll
+ot_x25_m18_18_18 f
+end
+ot_x25_m17_18_17 f
+for i ulong 5 unroll
+ot_x25_m17_17_17 f
+end
+ot_x25_m5_17_16 f
+end
+note x1 = x3 = u (the top bit masked, RFC 7748 5: little-endian, not reduced), x2 = 1, z2 = 0, z3 = 1.
+fn ot_x25_ld f edit ulong 512 u view uchar 32 to void
+for k ulong 16 unroll
+v = or ulong get u mul k 2 shl ulong get u add mul k 2 1 8
+put f k v
+put f add 48 k v
+put f add 16 k 0
+put f add 32 k 0
+put f add 64 k 0
+end
+put f 15 and get f 15 32767
+put f 63 and get f 63 32767
+put f 16 1
+put f 64 1
+end
+note The ladder over the clamped scalar k, bits 254 .. 0 (bit t is bit t mod 8 of byte t / 8); the swap of each
+note step is k_t xor k_(t+1) (k_255 = 0 after clamping), and a last swap by k_0.
+fn ot_x25_lad f edit ulong 512 k view uchar 32 to void
+for j ulong 31 unroll
+for i ulong 8 unroll
+t = ulong get k shr sub 254 add mul j 8 i 3
+t = and shr t and sub 254 add mul j 8 i 7 1
+s = ulong get k shr sub 255 add mul j 8 i 3
+s = and shr s and sub 255 add mul j 8 i 7 1
+ot_x25_step f xor t s
+end
+end
+for i ulong 7 unroll
+t = ulong get k shr sub 6 i 3
+t = and shr t and sub 6 i 7 1
+s = ulong get k shr sub 7 i 3
+s = and shr s and sub 7 i 7 1
+ot_x25_step f xor t s
+end
+t = and ulong get k 0 1
+ot_x25_cs f t
+end
+note Canonical value of slot 6: three carry passes (limbs < 2^16, value < 2^256 = 2p + 38), then p subtracted
+note twice, each kept by mask only when it does not borrow; slot 31 is scratch.
+fn ot_x25_fr f edit ulong 512 to void
+for p ulong 3 unroll
+c = ulong 0
+for k ulong 16 unroll
+v = add get f add 96 k c
+put f add 96 k and v 65535
+c = shr v 16
+end
+put f 96 add get f 96 mul c 38
+end
+for p ulong 2 unroll
+b = ulong 0
+for k ulong 16 unroll
+t = sub sub get f add 96 k ot_x25_p1 k b
+b = and shr t 63 1
+put f add 496 k and t 65535
+end
+m = sub b 1
+for k ulong 16 unroll
+put f add 96 k xor get f add 96 k and xor get f add 96 k get f add 496 k m
+end
+end
+end
+note X25519(k, u) into o: ladder, x2 / z2, canonical little-endian bytes (RFC 7748 5 encodeUCoordinate).
+note k must already be clamped (decodeScalar25519); f is the caller's scratch.
+fn ot_x25_core f edit ulong 512 k view uchar 32 u view uchar 32 o edit uchar 32 to void
+ot_x25_ld f u
+ot_x25_lad f k
+ot_x25_inv f
+ot_x25_m6_1_5 f
+ot_x25_fr f
+for i ulong 16 unroll
+v = get f add 96 i
+put o mul i 2 ot_ct_lo8 v
+put o add mul i 2 1 ot_ct_lo8 shr v 8
+end
+end
+fn ot_x25_a5_1_2 f edit ulong 512 to void
+for k ulong 16 unroll
+put f add 80 k add get f add 16 k get f add 32 k
+end
+end
+fn ot_x25_s7_1_2 f edit ulong 512 to void
+for k ulong 16 unroll
+put f add 112 k sub add get f add 16 k ot_x25_p4 k get f add 32 k
+end
+end
+fn ot_x25_s9_6_8 f edit ulong 512 to void
+for k ulong 16 unroll
+put f add 144 k sub add get f add 96 k ot_x25_p4 k get f add 128 k
+end
+end
+fn ot_x25_a10_3_4 f edit ulong 512 to void
+for k ulong 16 unroll
+put f add 160 k add get f add 48 k get f add 64 k
+end
+end
+fn ot_x25_s11_3_4 f edit ulong 512 to void
+for k ulong 16 unroll
+put f add 176 k sub add get f add 48 k ot_x25_p4 k get f add 64 k
+end
+end
+fn ot_x25_a14_12_13 f edit ulong 512 to void
+for k ulong 16 unroll
+put f add 224 k add get f add 192 k get f add 208 k
+end
+end
+fn ot_x25_s15_12_13 f edit ulong 512 to void
+for k ulong 16 unroll
+put f add 240 k sub add get f add 192 k ot_x25_p4 k get f add 208 k
+end
+end
+fn ot_x25_a15_6_14 f edit ulong 512 to void
+for k ulong 16 unroll
+put f add 240 k add get f add 96 k get f add 224 k
+end
+end
+fn ot_x25_m6_5_5 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 80 i get f add 80 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 96 k get f add 496 k
+end
+end
+fn ot_x25_m8_7_7 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 112 i get f add 112 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 128 k get f add 496 k
+end
+end
+fn ot_x25_m12_11_5 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 176 i get f add 80 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 192 k get f add 496 k
+end
+end
+fn ot_x25_m13_10_7 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 160 i get f add 112 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 208 k get f add 496 k
+end
+end
+fn ot_x25_m3_14_14 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 224 i get f add 224 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 48 k get f add 496 k
+end
+end
+fn ot_x25_m14_15_15 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 240 i get f add 240 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 224 k get f add 496 k
+end
+end
+fn ot_x25_m4_0_14 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 0 i get f add 224 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 64 k get f add 496 k
+end
+end
+fn ot_x25_m1_6_8 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 96 i get f add 128 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 16 k get f add 496 k
+end
+end
+fn ot_x25_m2_9_15 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 144 i get f add 240 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 32 k get f add 496 k
+end
+end
+fn ot_x25_m16_2_2 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 32 i get f add 32 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 256 k get f add 496 k
+end
+end
+fn ot_x25_m17_16_16 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 256 i get f add 256 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 272 k get f add 496 k
+end
+end
+fn ot_x25_m17_17_17 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 272 i get f add 272 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 272 k get f add 496 k
+end
+end
+fn ot_x25_m17_17_2 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 272 i get f add 32 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 272 k get f add 496 k
+end
+end
+fn ot_x25_m16_16_17 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 256 i get f add 272 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 256 k get f add 496 k
+end
+end
+fn ot_x25_m18_16_16 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 256 i get f add 256 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 288 k get f add 496 k
+end
+end
+fn ot_x25_m17_17_18 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 272 i get f add 288 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 272 k get f add 496 k
+end
+end
+fn ot_x25_m18_17_17 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 272 i get f add 272 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 288 k get f add 496 k
+end
+end
+fn ot_x25_m18_18_18 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 288 i get f add 288 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 288 k get f add 496 k
+end
+end
+fn ot_x25_m17_18_17 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 288 i get f add 272 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 272 k get f add 496 k
+end
+end
+fn ot_x25_m18_18_17 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 288 i get f add 272 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 288 k get f add 496 k
+end
+end
+fn ot_x25_m19_18_18 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 288 i get f add 288 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 304 k get f add 496 k
+end
+end
+fn ot_x25_m19_19_19 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 304 i get f add 304 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 304 k get f add 496 k
+end
+end
+fn ot_x25_m18_19_18 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 304 i get f add 288 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 288 k get f add 496 k
+end
+end
+fn ot_x25_m5_17_16 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 272 i get f add 256 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 80 k get f add 496 k
+end
+end
+fn ot_x25_m6_1_5 f edit ulong 512 to void
+for k ulong 16 unroll
+c = ulong 0
+for i ulong 16 unroll
+c = add c mul mul get f add 16 i get f add 80 and sub k i 15 add 1 mul 37 shr sub k i 63
+end
+put f add 496 k c
+end
+ot_x25_c31 f
+for k ulong 16 unroll
+put f add 96 k get f add 496 k
+end
+end

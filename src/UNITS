@@ -1,5 +1,11 @@
 vendor/crypto/sha256-om2.om
 vendor/crypto/ct_cmp.om
+vendor/crypto/ct_x25.om
+vendor/crypto/x25519.om
+vendor/crypto/ct_cc.om
+vendor/crypto/ct_p1.om
+vendor/crypto/chacha.om
+vendor/crypto/poly.om
 vendor/crypto/sha512.om
 vendor/crypto/ed25519.om
 vendor/crypto/ed_sign.om
@@ -15,4 +21,7 @@ src/bridge/classify.om
 src/bridge/cortex_client.om
 src/bridge/mailhand_bridge.om
 src/bridge/ingest_cmd.om
+src/net/aead_cp.om
+src/net/peer_transport.om
+src/net/edge_gate.om
 src/cli/main.om

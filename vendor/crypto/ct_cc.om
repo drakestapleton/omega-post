@@ -1,0 +1,103 @@
+note omtls ChaCha20 constant-time core (RFC 8439 sections 2.1-2.3). uint arithmetic wraps mod 2^32; rotl by a
+note number is one ROR. Every index is a constant; no branch.
+note State: 0..3 the constants, 4..11 the key (little-endian words), 12 the block counter, 13..15 the nonce.
+fn ot_cc_kn st edit uint 16 kn view uchar 44 ctr uint to void
+put st 0 0x61707865
+put st 1 0x3320646e
+put st 2 0x79622d32
+put st 3 0x6b206574
+for i ulong 11 unroll
+w = uint get kn mul i 4
+w = or w shl uint get kn add mul i 4 1 8
+w = or w shl uint get kn add mul i 4 2 16
+w = or w shl uint get kn add mul i 4 3 24
+put st add 4 add i shr i 3 w
+end
+put st 12 ctr
+end
+note The block function: x = st, 20 rounds (10 column + diagonal double rounds), then x += st.
+fn ot_cc_blk st view uint 16 x edit uint 16 to void
+for i ulong 16 unroll
+put x i get st i
+end
+for r ulong 10 unroll
+note column rounds QUARTERROUND(i, 4+i, 8+i, 12+i)
+for i ulong 4 unroll
+a = get x i
+b = get x add 4 i
+c = get x add 8 i
+d = get x add 12 i
+a = add a b
+d = rotl xor d a 16
+c = add c d
+b = rotl xor b c 12
+a = add a b
+d = rotl xor d a 8
+c = add c d
+b = rotl xor b c 7
+put x i a
+put x add 4 i b
+put x add 8 i c
+put x add 12 i d
+end
+note diagonal rounds QUARTERROUND(i, 4+(i+1)%4, 8+(i+2)%4, 12+(i+3)%4)
+for i ulong 4 unroll
+a = get x i
+b = get x add 4 and add i 1 3
+c = get x add 8 and add i 2 3
+d = get x add 12 and add i 3 3
+a = add a b
+d = rotl xor d a 16
+c = add c d
+b = rotl xor b c 12
+a = add a b
+d = rotl xor d a 8
+c = add c d
+b = rotl xor b c 7
+put x i a
+put x add 4 and add i 1 3 b
+put x add 8 and add i 2 3 c
+put x add 12 and add i 3 3 d
+end
+end
+for i ulong 16 unroll
+put x i add get x i get st i
+end
+end
+note One quarter round on four words (RFC 8439 2.1), for the 2.1.1 test vector: q holds a, b, c, d.
+fn ot_cc_qr q edit uint 4 to void
+a = get q 0
+b = get q 1
+c = get q 2
+d = get q 3
+a = add a b
+d = rotl xor d a 16
+c = add c d
+b = rotl xor b c 12
+a = add a b
+d = rotl xor d a 8
+c = add c d
+b = rotl xor b c 7
+put q 0 a
+put q 1 b
+put q 2 c
+put q 3 d
+end
+note b ^= the 64 keystream bytes of block x (word i/4, little-endian byte i mod 4).
+fn ot_cc_x64 x view uint 16 b edit uchar 64 to void
+for w ulong 16 unroll
+v = ulong get x w
+for j ulong 4 unroll
+put b add mul w 4 j xor get b add mul w 4 j ot_ct_lo8 shr v mul j 8
+end
+end
+end
+note The 64 keystream bytes of block x into b (for the 2.3.2 / A.1 block vectors and the Poly1305 key).
+fn ot_cc_ser x view uint 16 b edit uchar 64 to void
+for w ulong 16 unroll
+v = ulong get x w
+for j ulong 4 unroll
+put b add mul w 4 j ot_ct_lo8 shr v mul j 8
+end
+end
+end

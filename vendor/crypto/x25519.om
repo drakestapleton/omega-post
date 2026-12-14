@@ -1,0 +1,25 @@
+note omtls X25519 driver layer (RFC 7748 section 5). Names per CONTRACT; the first parameter is called o (the
+note word out is reserved in OM-2). The caller checks for the all-zero output of a low-order u with ot_ct_zero32.
+note o = X25519(k, u): k clamped here (decodeScalar25519), the top bit of u masked (decodeUCoordinate).
+export fn ot_x25_mul o edit uchar 32 k view uchar 32 u view uchar 32 to void
+f = new ulong 512 0
+kc = new uchar 32 0
+for i ulong 32 unroll
+put kc i get k i
+end
+put kc 0 and get kc 0 248
+put kc 31 or and get kc 31 127 64
+ot_x25_core f kc u o
+for i ulong 512
+put f i 0
+end
+for i ulong 32 unroll
+put kc i 0
+end
+end
+note o = X25519(k, 9), the public key for the private key k.
+export fn ot_x25_base o edit uchar 32 k view uchar 32 to void
+u = new uchar 32 0
+put u 0 9
+ot_x25_mul o k u
+end

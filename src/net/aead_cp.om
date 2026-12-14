@@ -1,0 +1,194 @@
+note omega-post/src/net/aead_cp.om: RFC 8439 ChaCha20-Poly1305 AEAD & Pure-OM-2 TCP framing helpers.
+note Uses constant-time omtls primitives (ct_cc, ct_p1, chacha, poly, ct_cmp).
+
+fn op_cp_tag kn view uchar 44 aad view uchar * ct view uchar * tag edit uchar 16 to void
+  pk = new uchar 32 0
+  st = new ulong 24 0
+  lb = new uchar 16 0
+  ot_cc_pk kn pk
+  ot_p1_key st pk
+  ot_p1_upd st aad true
+  ot_p1_upd st ct true
+  op_wr64 part lb 0 16 0 len aad
+  op_wr64 part lb 0 16 8 len ct
+  ot_p1_blk st lb 1
+  ot_p1_tag st tag
+  for i ulong 32 unroll
+    put pk i 0
+  end
+  for i ulong 24 unroll
+    put st i 0
+  end
+end
+
+fn op_zero_slice buf edit uchar * to void
+  n = len buf
+  for i ulong n bound 70000
+    put buf i 0
+  end
+end
+
+note Seal buf[0..m) in-place and append 16-byte Poly1305 tag at buf[m..m+16).
+fn op_cp_seal kn view uchar 44 aad view uchar * buf edit uchar * to bool
+  t = new uchar 16 0
+  if lt len buf 16
+    ret false
+  end
+  m = sub len buf 16
+  ot_cc_xor kn 1 part buf 0 m
+  op_cp_tag kn aad view part buf 0 m t
+  for i ulong 16 unroll
+    put buf add m i get t i
+  end
+  ret true
+end
+
+note Verify 16-byte Poly1305 tag in constant time; decrypt buf[0..m) on success, zero buf on tamper.
+fn op_cp_open kn view uchar 44 aad view uchar * buf edit uchar * to bool
+  t = new uchar 16 0
+  rt = new uchar 16 0
+  if lt len buf 16
+    ret false
+  end
+  m = sub len buf 16
+  op_cp_tag kn aad view part buf 0 m t
+  for i ulong 16 unroll
+    put rt i get buf add m i
+  end
+  if not ot_ct_eq16 t rt
+    op_zero_slice buf
+    ret false
+  end
+  ot_cc_xor kn 1 part buf 0 m
+  ret true
+end
+
+note Read exactly n bytes from socket fd into dst[0..n). Returns true iff all n bytes read.
+fn op_net_read_exact fd int dst edit uchar * n ulong to bool
+  tot = ulong 0
+  while lt tot n bound 70000
+    k = recv fd dst tot sub n tot 0
+    if le k 0
+      ret false
+    end
+    tot = add tot ulong k
+  end
+  ret true
+end
+
+note Write exactly n bytes from src[0..n) to socket fd. Returns true iff all n bytes sent.
+fn op_net_write_exact fd int src view uchar * n ulong to bool
+  tot = ulong 0
+  while lt tot n bound 70000
+    k = send fd src tot sub n tot 0
+    if le k 0
+      ret false
+    end
+    tot = add tot ulong k
+  end
+  ret true
+end
+
+note Parse dotted IPv4 address (e.g. "127.0.0.1") into sa[4..8).
+fn op_parse_ipv4 host view uchar * sa edit uchar 16 to bool
+  n = len host
+  pos = ulong 0
+  oct = ulong 0
+  while lt oct 4 bound 4
+    v = ulong 0
+    digs = ulong 0
+    while lt pos n bound 16
+      c = get host pos
+      if eq c uchar 46
+        pos = add pos 1
+        break
+      end
+      if or lt c uchar 48 gt c uchar 57
+        ret false
+      end
+      v = add mul v 10 ulong sub c uchar 48
+      if gt v 255
+        ret false
+      end
+      digs = add digs 1
+      pos = add pos 1
+    end
+    if eq digs 0
+      ret false
+    end
+    put sa add 4 oct uchar v
+    oct = add oct 1
+  end
+  ret eq pos n
+end
+
+note Open, SO_REUSEADDR, bind 127.0.0.1:<port>, and listen. Returns fd or -1.
+fn op_net_listen_loopback port ulong to int
+  sa = new uchar 16 0
+  one = new uchar 4 0
+  fd = socknew 2 1 0
+  if lt fd 0
+    ret -1
+  end
+  put one 0 uchar 1
+  so = sockopt int fd 1 2 one 0 4
+  op_fill_loopback_sa port sa
+  if lt bind int fd sa 0 16 0
+    cl0 = fclose int fd
+    ret -1
+  end
+  if lt listen int fd 16 0
+    cl1 = fclose int fd
+    ret -1
+  end
+  ret int fd
+end
+
+note Connect TCP socket to dotted IPv4 host and port. Returns fd or -1.
+fn op_net_connect_ipv4 host view uchar * port ulong to int
+  sa = new uchar 16 0
+  put sa 0 uchar 2
+  put sa 1 uchar 0
+  put sa 2 uchar and shr port 8 255
+  put sa 3 uchar and port 255
+  if not op_parse_ipv4 host sa
+    ret -1
+  end
+  fd = socknew 2 1 0
+  if lt fd 0
+    ret -1
+  end
+  if lt connect int fd sa 0 16 0
+    cl0 = fclose int fd
+    ret -1
+  end
+  ret int fd
+end
+
+note Derive 44-byte ChaCha20-Poly1305 key||nonce from shared X25519 secret and both ephemeral pubkeys.
+fn op_derive_kn dom view uchar * shared view uchar 32 cpk view uchar 32 spk view uchar 32 kn edit uchar 44 to void
+  pre = new uchar 128 0
+  dig = new uchar 32 0
+  dlen = len dom
+  if gt dlen 32
+    dlen = 32
+  end
+  for i ulong dlen bound 32
+    put pre i get dom i
+  end
+  for i ulong 32 unroll
+    put pre add dlen i get shared i
+    put pre add add dlen 32 i get cpk i
+    put pre add add dlen 64 i get spk i
+  end
+  sha256_hash part pre 0 add dlen 96 dig
+  for i ulong 32 unroll
+    put kn i get dig i
+  end
+  for i ulong 12 unroll
+    put kn add 32 i 0
+  end
+  for i ulong 128
+    put pre i 0
+  end
+end

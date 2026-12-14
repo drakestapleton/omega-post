@@ -1,0 +1,169 @@
+note omtls Poly1305 constant-time core (RFC 8439 section 2.5), five 26-bit limbs in ulong.
+note st (ulong 24): 0..4 accumulator h, 5..9 r limbs (clamped), 10..13 5*r1 .. 5*r4, 14..15 s (little-endian
+note 64-bit halves), 16..20 scratch for the product, 21..23 zero.
+note Bound (h * r products fit 64 bits): after each block's carry chain h0, h2, h3, h4 < 2^26 and h1 < 2^26 + 2^6;
+note adding a 16-byte block gives limbs < 2^27 + 2^6 (limb 4 also gets 2^24). r limbs < 2^26, 5 r_i < 5 * 2^26.
+note Each product limb d_k is a sum of 5 terms h_i * r_j or h_i * 5 r_j, so
+note d_k < 5 * (2^27 + 2^6) * 5 * 2^26 < 2^58 (no ulong wrap).
+note wolfram: {5*(2^27+2^6)*5*2^26 < 2^58, 2^58 + 2^32 < 2^64} -> {True, True} (2.2518e17 against 2^58 = 2.8823e17).
+note Carries: d_k >> 26 < 2^32, so d_(k+1) + carry < 2^58 + 2^32 < 2^64, and 5 * (d4 >> 26) < 2^35.
+fn ot_p1_key st edit ulong 24 k view uchar 32 to void
+lo = ulong 0
+hi = ulong 0
+for i ulong 8 unroll
+lo = or lo shl ulong get k i mul i 8
+hi = or hi shl ulong get k add 8 i mul i 8
+end
+lo = and lo 0x0ffffffc0fffffff
+hi = and hi 0x0ffffffc0ffffffc
+put st 5 and lo 0x3ffffff
+put st 6 and shr lo 26 0x3ffffff
+put st 7 and or shr lo 52 shl hi 12 0x3ffffff
+put st 8 and shr hi 14 0x3ffffff
+put st 9 shr hi 40
+put st 10 mul get st 6 5
+put st 11 mul get st 7 5
+put st 12 mul get st 8 5
+put st 13 mul get st 9 5
+lo = ulong 0
+hi = ulong 0
+for i ulong 8 unroll
+lo = or lo shl ulong get k add 16 i mul i 8
+hi = or hi shl ulong get k add 24 i mul i 8
+end
+put st 14 lo
+put st 15 hi
+for i ulong 5 unroll
+put st i 0
+put st add 16 i 0
+end
+for i ulong 3 unroll
+put st add 21 i 0
+end
+end
+note h = (h + block + hib * 2^128) * r mod 2^130 - 5 (partially reduced). hib is 1 for a full or AEAD block, 0 for
+note a final short block that the caller has already padded with 0x01 then zeros.
+fn ot_p1_blk st edit ulong 24 b view uchar 16 hib ulong to void
+lo = ulong 0
+hi = ulong 0
+for i ulong 8 unroll
+lo = or lo shl ulong get b i mul i 8
+hi = or hi shl ulong get b add 8 i mul i 8
+end
+h0 = add get st 0 and lo 0x3ffffff
+h1 = add get st 1 and shr lo 26 0x3ffffff
+h2 = add get st 2 and or shr lo 52 shl hi 12 0x3ffffff
+h3 = add get st 3 and shr hi 14 0x3ffffff
+h4 = add get st 4 or shr hi 40 shl hib 24
+d = mul h0 get st 5
+d = add d mul h1 get st 13
+d = add d mul h2 get st 12
+d = add d mul h3 get st 11
+d = add d mul h4 get st 10
+put st 16 d
+d = mul h0 get st 6
+d = add d mul h1 get st 5
+d = add d mul h2 get st 13
+d = add d mul h3 get st 12
+d = add d mul h4 get st 11
+put st 17 d
+d = mul h0 get st 7
+d = add d mul h1 get st 6
+d = add d mul h2 get st 5
+d = add d mul h3 get st 13
+d = add d mul h4 get st 12
+put st 18 d
+d = mul h0 get st 8
+d = add d mul h1 get st 7
+d = add d mul h2 get st 6
+d = add d mul h3 get st 5
+d = add d mul h4 get st 13
+put st 19 d
+d = mul h0 get st 9
+d = add d mul h1 get st 8
+d = add d mul h2 get st 7
+d = add d mul h3 get st 6
+d = add d mul h4 get st 5
+put st 20 d
+d = get st 16
+c = shr d 26
+put st 0 and d 0x3ffffff
+d = add get st 17 c
+c = shr d 26
+put st 1 and d 0x3ffffff
+d = add get st 18 c
+c = shr d 26
+put st 2 and d 0x3ffffff
+d = add get st 19 c
+c = shr d 26
+put st 3 and d 0x3ffffff
+d = add get st 20 c
+c = shr d 26
+put st 4 and d 0x3ffffff
+d = add get st 0 mul c 5
+c = shr d 26
+put st 0 and d 0x3ffffff
+put st 1 add get st 1 c
+for i ulong 5 unroll
+put st add 16 i 0
+end
+end
+note tag = (h mod 2^130 - 5) + s mod 2^128, little-endian. Full carry, then g = h + 5 - 2^130 selected by mask
+note when it does not borrow (h >= p).
+fn ot_p1_tag st view ulong 24 t edit uchar 16 to void
+h0 = get st 0
+h1 = get st 1
+h2 = get st 2
+h3 = get st 3
+h4 = get st 4
+c = shr h1 26
+h1 = and h1 0x3ffffff
+h2 = add h2 c
+c = shr h2 26
+h2 = and h2 0x3ffffff
+h3 = add h3 c
+c = shr h3 26
+h3 = and h3 0x3ffffff
+h4 = add h4 c
+c = shr h4 26
+h4 = and h4 0x3ffffff
+h0 = add h0 mul c 5
+c = shr h0 26
+h0 = and h0 0x3ffffff
+h1 = add h1 c
+g = shr add h0 5 26
+g = shr add h1 g 26
+g = shr add h2 g 26
+g = shr add h3 g 26
+g = sub add h4 g 0x4000000
+m = sub shr g 63 1
+c = add h0 5
+g = and c 0x3ffffff
+h0 = xor h0 and xor h0 g m
+c = add h1 shr c 26
+g = and c 0x3ffffff
+h1 = xor h1 and xor h1 g m
+c = add h2 shr c 26
+g = and c 0x3ffffff
+h2 = xor h2 and xor h2 g m
+c = add h3 shr c 26
+g = and c 0x3ffffff
+h3 = xor h3 and xor h3 g m
+c = add h4 shr c 26
+g = and sub c 0x4000000 0x3ffffff
+h4 = xor h4 and xor h4 g m
+lo = or or h0 shl h1 26 shl h2 52
+hi = or or shr h2 12 shl h3 14 shl h4 40
+ot_p1_add st lo hi t
+end
+note t = (hi:lo + s) mod 2^128, little-endian; the carry out of the low half is computed without a compare.
+fn ot_p1_add st view ulong 24 lo ulong hi ulong t edit uchar 16 to void
+s = get st 14
+l2 = add lo s
+c = shr or and lo s and or lo s not l2 63
+hi = add add hi get st 15 c
+for i ulong 8 unroll
+put t i ot_ct_lo8 shr l2 mul i 8
+put t add 8 i ot_ct_lo8 shr hi mul i 8
+end
+end

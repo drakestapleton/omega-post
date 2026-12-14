@@ -1,0 +1,305 @@
+note omega-post/src/net/edge_gate.om: Pi 5 omega-edge Capability Perimeter & Zero-JS Proof-of-Care Gatekeeper (Pure OM-2).
+note Routes:
+note   GET  /health               -> 200 JSON {"service":"omega-post-edge","status":"ok"}
+note   GET  /challenge/<cap32hex> -> 200 Zero-JS, zero-tracker Proof-of-Care HTML page
+note   POST /ingress              -> Tier-0 OMPOST01 perimeter admission (200 / 402 / 403 / 409 / 429)
+
+text t_cmd_esrv "edge-serve"
+text t_eg_get_h "get /health "
+text t_eg_get_c "get /challenge/"
+text t_eg_post_i "post /ingress "
+text t_eg_clen "content-length:"
+
+text t_eg_h200 "HTTP/1.1 200 OK"
+text t_eg_h400 "HTTP/1.1 400 Bad Request"
+text t_eg_h402 "HTTP/1.1 402 Payment Required"
+text t_eg_h403 "HTTP/1.1 403 Forbidden"
+text t_eg_h404 "HTTP/1.1 404 Not Found"
+text t_eg_h409 "HTTP/1.1 409 Conflict"
+text t_eg_h429 "HTTP/1.1 429 Too Many Requests"
+text t_eg_ct_j "Content-Type: application/json"
+text t_eg_ct_h "Content-Type: text/html; charset=utf-8"
+text t_eg_csp "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'"
+
+text t_eg_b_health "{\"service\":\"omega-post-edge\",\"status\":\"ok\"}\n"
+text t_eg_b_404 "{\"error\":\"not_found\"}\n"
+text t_eg_b_ok1 "{\"admitted\":true,\"trit\":"
+text t_eg_b_ok2 ",\"sha256\":\""
+text t_eg_b_ok3 "\"}\n"
+text t_eg_b_err1 "{\"admitted\":false,\"code\":"
+text t_eg_b_err2 "}\n"
+
+text t_eg_html1 "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Omega Post Proof-of-Care</title><style>body{background:#08090c;color:#e6e8ec;font-family:system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1.25rem;line-height:1.6}code{background:#14171f;padding:.2rem .4rem;border-radius:4px}</style></head><body><h1>Proof-of-Care Gate</h1><p>This sovereign address requires a verifiable <code>OMPOST01</code> Proof-of-Care bond (zero JavaScript, zero trackers, zero third-party widgets).</p><p>Required difficulty bits: <code>"
+text t_eg_html2 "</code></p></body></html>\n"
+text t_eg_done "EDGE_SERVE DONE\n"
+
+note ctype_id: 0 = application/json, 1 = text/html.
+fn op_http_reply cfd int status view uchar * ctype_id ulong body view uchar * to void
+  hdr = new uchar 8192 0
+  nb = new uchar 32 0
+  blen = len body
+  hn = ulong 0
+  hn = op_sbuf_app hdr hn status
+  hn = op_sbuf_crlf hdr hn
+  if eq ctype_id 1
+    hn = op_sbuf_app hdr hn part t_eg_ct_h 0 len t_eg_ct_h
+  else
+    hn = op_sbuf_app hdr hn part t_eg_ct_j 0 len t_eg_ct_j
+  end
+  hn = op_sbuf_crlf hdr hn
+  hn = op_sbuf_app hdr hn part t_eg_csp 0 len t_eg_csp
+  hn = op_sbuf_crlf hdr hn
+  hn = op_sbuf_app hdr hn part t_cx_h4 0 len t_cx_h4
+  kl = op_fmt_u64 blen part nb 0 32
+  hn = op_sbuf_app hdr hn part nb 0 kl
+  hn = op_sbuf_crlf hdr hn
+  hn = op_sbuf_app hdr hn part t_cx_h5 0 len t_cx_h5
+  hn = op_sbuf_crlf hdr hn
+  hn = op_sbuf_crlf hdr hn
+  ok1 = op_net_write_exact cfd part hdr 0 hn hn
+  ok2 = op_net_write_exact cfd body blen
+end
+
+note Find "\r\n\r\n" header terminator in req[0..rlen). Returns body start offset or 0 if not found.
+fn op_find_hdr_end req view uchar * rlen ulong to ulong
+  if lt rlen 4
+    ret 0
+  end
+  lim = sub rlen 3
+  pos = ulong 0
+  while lt pos lim bound 8192
+    if and eq get req pos uchar 13 eq get req add pos 1 uchar 10
+      if and eq get req add pos 2 uchar 13 eq get req add pos 3 uchar 10
+        ret add pos 4
+      end
+    end
+    pos = add pos 1
+  end
+  ret 0
+end
+
+note Parse Content-Length from HTTP header slice req.
+fn op_parse_content_length req view uchar * to ulong
+  val = new uchar 64 0
+  ok = new ulong 1 0
+  vn = op_eml_get_hdr req part t_eg_clen 0 len t_eg_clen part val 0 64
+  if eq vn 0
+    ret 0
+  end
+  v = op_parse_u64 part val 0 vn vn ok
+  if eq get ok 0 0
+    ret 0
+  end
+  ret v
+end
+
+note Read complete HTTP request (headers + Content-Length body) into buf[0..66048).
+note Returns packed (hend << 32) | total_len, or 0 on malformed/overflow.
+fn op_http_read_req cfd int buf edit uchar 66048 to ulong
+  tot = ulong 0
+  hend = ulong 0
+  while lt tot 8192 bound 256
+    k = recv cfd buf tot sub 66048 tot 0
+    if le k 0
+      break
+    end
+    tot = add tot ulong k
+    hend = op_find_hdr_end part buf 0 tot tot
+    if gt hend 0
+      break
+    end
+  end
+  if eq hend 0
+    ret 0
+  end
+  clen = op_parse_content_length part buf 0 hend
+  if gt add hend clen 66048
+    ret 0
+  end
+  want = add hend clen
+  while lt tot want bound 256
+    k = recv cfd buf tot sub want tot 0
+    if le k 0
+      break
+    end
+    tot = add tot ulong k
+  end
+  if lt tot want
+    ret 0
+  end
+  ret or shl hend 32 tot
+end
+
+fn op_edge_reply_err cfd int rc ulong to void
+  body = new uchar 8192 0
+  bn = ulong 0
+  bn = op_sbuf_app body bn part t_eg_b_err1 0 len t_eg_b_err1
+  bn = op_append_num body bn rc
+  bn = op_sbuf_app body bn part t_eg_b_err2 0 len t_eg_b_err2
+  if eq rc 10
+    op_http_reply cfd part t_eg_h402 0 len t_eg_h402 0 part body 0 bn
+    ret
+  end
+  if eq rc 11
+    op_http_reply cfd part t_eg_h409 0 len t_eg_h409 0 part body 0 bn
+    ret
+  end
+  if eq rc 12
+    op_http_reply cfd part t_eg_h429 0 len t_eg_h429 0 part body 0 bn
+    ret
+  end
+  if or eq rc 5 or eq rc 6 or eq rc 7 or eq rc 8 eq rc 9
+    op_http_reply cfd part t_eg_h403 0 len t_eg_h403 0 part body 0 bn
+    ret
+  end
+  op_http_reply cfd part t_eg_h400 0 len t_eg_h400 0 part body 0 bn
+end
+
+fn op_http_404 cfd int to void
+  op_http_reply cfd part t_eg_h404 0 len t_eg_h404 0 part t_eg_b_404 0 len t_eg_b_404
+end
+
+fn op_http_400 cfd int to void
+  op_http_reply cfd part t_eg_h400 0 len t_eg_h400 0 part t_eg_b_404 0 len t_eg_b_404
+end
+
+fn op_http_health cfd int to void
+  op_http_reply cfd part t_eg_h200 0 len t_eg_h200 0 part t_eg_b_health 0 len t_eg_b_health
+end
+
+fn op_edge_send_html cfd int bits ulong to void
+  html = new uchar 8192 0
+  hn = ulong 0
+  hn = op_sbuf_app html hn part t_eg_html1 0 len t_eg_html1
+  hn = op_append_num html hn bits
+  hn = op_sbuf_app html hn part t_eg_html2 0 len t_eg_html2
+  op_http_reply cfd part t_eg_h200 0 len t_eg_h200 1 part html 0 hn
+end
+
+fn op_edge_handle_challenge cfd int req view uchar 66048 hend ulong ctsv view uchar 65536 ctlen ulong to void
+  cap_id = new uchar 16 0
+  pol = new ulong 8 0
+  if lt hend 47
+    op_http_404 cfd
+    ret
+  end
+  if not op_hex_dec part req 15 32 part cap_id 0 16 16
+    op_http_400 cfd
+    ret
+  end
+  if not op_caps_lookup part ctsv 0 ctlen ctlen cap_id pol
+    op_http_404 cfd
+    ret
+  end
+  if ne get pol 7 0
+    op_edge_reply_err cfd 6
+    ret
+  end
+  op_edge_send_html cfd get pol 6
+end
+
+fn op_edge_reply_ok cfd int cap view uchar 66048 blen ulong to void
+  hx = new uchar 64 0
+  body = new uchar 8192 0
+  op_sha256_hex part cap 0 blen hx
+  trit = ulong 1
+  if eq ulong get cap 12 OP_PLANE_EMERG
+    trit = 2
+  end
+  bn = ulong 0
+  bn = op_sbuf_app body bn part t_eg_b_ok1 0 len t_eg_b_ok1
+  bn = op_append_num body bn trit
+  bn = op_sbuf_app body bn part t_eg_b_ok2 0 len t_eg_b_ok2
+  bn = op_sbuf_app body bn part hx 0 64
+  bn = op_sbuf_app body bn part t_eg_b_ok3 0 len t_eg_b_ok3
+  op_http_reply cfd part t_eg_h200 0 len t_eg_h200 0 part body 0 bn
+end
+
+fn op_edge_handle_ingress cfd int req view uchar 66048 packed ulong ctsv view uchar 65536 sdir view uchar 512 args view ulong 3 to void
+  cap = new uchar 66048 0
+  tip = new uchar 32 0
+  a5 = new ulong 5 0
+  hend = shr packed 32
+  blen = sub and packed 4294967295 hend
+  for i ulong blen bound 66048
+    put cap i get req add hend i
+  end
+  put a5 0 blen
+  put a5 1 get args 0
+  put a5 2 get args 1
+  put a5 3 0
+  put a5 4 get args 2
+  rc = op_admit_full cap ctsv sdir a5 tip
+  if ne rc 0
+    op_edge_reply_err cfd rc
+    ret
+  end
+  op_edge_reply_ok cfd cap blen
+end
+
+fn op_edge_dispatch cfd int ctsv view uchar 65536 sdir view uchar 512 args view ulong 3 to void
+  req = new uchar 66048 0
+  pk = op_http_read_req cfd req
+  if eq pk 0
+    ret
+  end
+  hend = shr pk 32
+  if op_ci_at part req 0 hend 0 part t_eg_get_h 0 len t_eg_get_h
+    op_http_health cfd
+    ret
+  end
+  if op_ci_at part req 0 hend 0 part t_eg_get_c 0 len t_eg_get_c
+    op_edge_handle_challenge cfd req hend ctsv get args 0
+    ret
+  end
+  if op_ci_at part req 0 hend 0 part t_eg_post_i 0 len t_eg_post_i
+    op_edge_handle_ingress cfd req pk ctsv sdir args
+    ret
+  end
+  op_http_404 cfd
+end
+
+note CLI: omega-post edge-serve <port> <caps_tsv> <state_dir> <now_ns> <max_reqs>
+fn op_cmd_edge_serve to int
+  ctsv = new uchar 65536 0
+  sdir = new uchar 512 0
+  args = new ulong 3 0
+  ok = new ulong 1 0
+  if lt argcnt 7
+    ret 1
+  end
+  port = op_arg_u64 2 ok
+  if or eq get ok 0 0 eq port 0
+    ret 1
+  end
+  cn = op_read_arg_file 3 part ctsv 0 65536 65536
+  ns = op_get_arg 4 sdir
+  if or lt cn 0 le ns 0
+    ret 15
+  end
+  now_ns = op_arg_u64 5 ok
+  maxr = op_arg_u64 6 ok
+  if or eq get ok 0 0 eq maxr 0
+    ret 1
+  end
+  put args 0 ulong cn
+  put args 1 now_ns
+  put args 2 ulong ns
+  lfd = op_net_listen_loopback port
+  if lt lfd 0
+    ret 15
+  end
+  cnt = ulong 0
+  while lt cnt maxr bound 4096
+    cfd = accept lfd 0
+    if lt cfd 0
+      break
+    end
+    op_edge_dispatch int cfd ctsv sdir args
+    cl = fclose int cfd
+    cnt = add cnt 1
+  end
+  cll = fclose lfd
+  op_puts part t_eg_done 0 len t_eg_done len t_eg_done
+  ret 0
+end

@@ -13,14 +13,14 @@ Think of `omega-post` like a **cryptographic security desk and chief of staff** 
 - **Hard human authority (`OMCG01`):** Any message bridged from legacy email (`LEGACY_BRIDGE`) is permanently tainted as untrusted data and can never trigger an outbound send without an explicit human approval matching the exact SHA-256 of the outbound bytes.
 - **Standalone verification:** Every protocol invariant is backed by a `45/45`-case runtime gate (including RFC 8032 Ed25519 Test Vector 1 and tamper/replay/escalation negative controls) and a zero-`sorry` Lean 4.36.0 finite-state safety proof (`proofs/PostSafety.lean`).
 
-## Current Status (Milestones 1 & 2 `VERIFIED`)
+## Current Status (Milestones 1, 2 & 3 `VERIFIED`)
 
 | Milestone | Scope | Status |
 | :--- | :--- | :--- |
 | **M1** | `OMPOST01` wire codec, RFC 8032 Ed25519 sign/verify, Proof-of-Care bond, Living State Object DAG, scoped capability engine, atomic replay guard, `OMCG01` send lock, Lean 4.36.0 proof | **VERIFIED** (`45/45` gate pass, `0` blocked hazards, `0 sorry`) |
 | **M2** | Legacy email firewall (`mailhand` + `spark-mail` + `cortex`), zero-tracker sanitizer, prompt-injection firewall, 3-plane Tier-0 triage, `OMCG01` safe draft staging, zero GPU wakes | **VERIFIED** (`22/22` M2 gate + `45/45` M1 regression, `CORTEX_HTTP=201`, `0` GPU wakes) |
-| **M3** | Native droid-to-droid mTLS 1.3 (`omtls` + `OMPR01`), `T-002` wakes, Pi 5 `omega-edge` capability gatekeeper | Planned (next) |
-| **M4** | Omega Studio (`omega-verdant`) native panel + Spark local HUD (Decision Queue, Human Salon, Utility Ledger, Capability Manager) | Planned |
+| **M3** | Native mutual-Ed25519 + X25519/ChaCha20-Poly1305 peer transport, bounded droid-to-droid `PROPOSE -> ACCEPT` negotiation, `T-002` wakes, zero-JS Edge Capability & Proof-of-Care Gatekeeper | **VERIFIED** (`18/18` M3 gate + `67/67` M1/M2 regression, `0` blocked hazards) |
+| **M4** | Omega Studio (`omega-verdant`) native panel + Spark local HUD (Decision Queue, Human Salon, Utility Ledger, Capability Manager) | Planned (next) |
 
 ## 30-Second Quickstart (Linux AArch64)
 

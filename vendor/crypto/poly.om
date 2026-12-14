@@ -1,0 +1,43 @@
+note omtls Poly1305 driver layer (RFC 8439 2.5): blocks of d into the state st (see src/ct/p1.om).
+note aead true: a short last block is zero-padded and still gets the 2^128 bit (RFC 8439 2.8 pad16);
+note aead false: it gets 0x01 then zeros and no 2^128 bit (2.5.1).
+fn ot_p1_upd st edit ulong 24 d view uchar * aead bool to void
+b = new uchar 16 0
+n = len d
+p = ulong 0
+while ge sub n p 16 bound 9223372036854775807
+for i ulong 16 unroll
+put b i get d add p i
+end
+ot_p1_blk st b 1
+p = add p 16
+end
+r = sub n p
+if gt r 0
+for i ulong 16 unroll
+put b i 0
+end
+for i ulong r
+put b i get d add p i
+end
+if aead
+ot_p1_blk st b 1
+else
+put b r 1
+ot_p1_blk st b 0
+end
+end
+for i ulong 16 unroll
+put b i 0
+end
+end
+note One-shot Poly1305 tag of msg under the one-time key.
+fn ot_p1_mac key view uchar 32 msg view uchar * tag edit uchar 16 to void
+st = new ulong 24 0
+ot_p1_key st key
+ot_p1_upd st msg false
+ot_p1_tag st tag
+for i ulong 24 unroll
+put st i 0
+end
+end

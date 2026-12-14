@@ -7,6 +7,18 @@ omtls commit 37095fc4895f996e787fd28c7c001f0146fcf51a:
     sha256 dbf002dd6aa36585632b9d01d98ac3f0bd2fa0f0475082940de53638847994bb
   src/ct/cmp.om                  -> vendor/crypto/ct_cmp.om
     sha256 4adc6a53ffabf4947004eba04201a8664aa1774746f6427845cef4f04b73e9e2
+  src/ct/x25.om                  -> vendor/crypto/ct_x25.om
+    sha256 b9586c728fe7d8d6e1d5d2fcd202f8bf79d354a9f2f1616b1a2ee1f09993e33f
+  src/x25519.om                  -> vendor/crypto/x25519.om
+    sha256 eebcda23c94d6f03e8aa0c02e67825ff19459d4c6adf7ef489e74d780fe74448
+  src/ct/cc.om                   -> vendor/crypto/ct_cc.om
+    sha256 3894996c5e3da5d665f69fa6c9e7b43b5bde14f186d0ef1edae5cc2ce3d0ce19
+  src/ct/p1.om                   -> vendor/crypto/ct_p1.om
+    sha256 8d87de89d6d7c143fcfd52b5f8579328c3857cc6d68bfeac2ee226c430502791
+  src/chacha.om                  -> vendor/crypto/chacha.om
+    sha256 8b3edd9320bc60abe8a7213378e3f511b24b831a04b48b36ebf4c79689121805
+  src/poly.om                    -> vendor/crypto/poly.om
+    sha256 3860350ca5f4f1959a6cc9a0c24868f099ce02173770b8483cc560837dbd2c30
 
 omega-halo commit e704e6fe3ed7d7961ea174daa0b2b5cd85f38d02:
   src/crypto/sha512.om           -> vendor/crypto/sha512.om
