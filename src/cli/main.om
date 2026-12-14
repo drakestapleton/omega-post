@@ -1,0 +1,502 @@
+note omega-post/src/cli/main.om: Pure Seeded OM-2 CLI for OMPOST01 codec, policy, replay & OMCG01 gate.
+
+text t_cmd_keygen "keygen"
+text t_cmd_seal "seal"
+text t_cmd_verify "verify"
+text t_cmd_admit "admit"
+text t_cmd_send "send-gate"
+text t_cmd_self "selftest"
+
+text t_ok_nl "OK\n"
+text t_admit_ok "ADMIT OK\n"
+text t_send_ok "SEND OK\n"
+text t_self_ok "SELFTEST PASS\n"
+text t_err_pfx "ERR "
+text t_nl "\n"
+text t_sha_pfx "sha256="
+text t_usage "usage: omega-post <keygen|seal|verify|admit|send-gate|selftest> ...\n"
+
+fn op_str_eq a view uchar * alen ulong b view uchar * blen ulong to bool
+  if ne alen blen
+    ret false
+  end
+  for i ulong alen bound 1024
+    if ne get a i get b i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn op_puts s view uchar * n ulong to void
+  w = write 1 s 0 n
+end
+
+fn op_put_err rc ulong to void
+  nb = new uchar 32 0
+  op_puts part t_err_pfx 0 len t_err_pfx len t_err_pfx
+  k = op_fmt_u64 rc part nb 0 32
+  op_puts part nb 0 k k
+  op_puts part t_nl 0 1 1
+end
+
+fn op_read_file path view uchar * plen ulong dst edit uchar * cap ulong to long
+  fd = fopen path 0 plen 0 0
+  if lt fd 0
+    ret -1
+  end
+  n = op_read_all_fd int fd dst cap
+  cl = fclose int fd
+  ret n
+end
+
+fn op_write_file path view uchar * plen ulong src view uchar * n ulong to bool
+  fd = fopen path 0 plen 577 384
+  if lt fd 0
+    ret false
+  end
+  ok = op_write_all_fd int fd src n
+  fs = fsync int fd
+  cl = fclose int fd
+  ret and ok ge fs 0
+end
+
+fn op_get_arg idx ulong dst edit uchar 512 to long
+  ret argread idx dst 0 512
+end
+
+fn op_arg_u64 idx ulong ok edit ulong 1 to ulong
+  ab = new uchar 512 0
+  k = op_get_arg idx ab
+  if le k 0
+    put ok 0 0
+    ret 0
+  end
+  ret op_parse_u64 part ab 0 ulong k ulong k ok
+end
+
+fn op_cmd_keygen to int
+  ab = new uchar 512 0
+  seed = new uchar 32 0
+  pk = new uchar 32 0
+  hx = new uchar 64 0
+  k = op_get_arg 2 ab
+  if ne k 64
+    ret 1
+  end
+  if not op_hex_dec part ab 0 64 part seed 0 32 32
+    ret 1
+  end
+  ues_pubkey seed pk
+  op_hex_enc part pk 0 32 32 part hx 0 64
+  op_puts part hx 0 64 64
+  op_puts part t_nl 0 1 1
+  ret 0
+end
+
+fn op_read_arg_hex16 idx ulong dst edit uchar 16 to bool
+  ab = new uchar 512 0
+  nk = op_get_arg idx ab
+  if ne nk 32
+    ret false
+  end
+  ret op_hex_dec part ab 0 32 part dst 0 16 16
+end
+
+fn op_read_arg_hex32 idx ulong dst edit uchar 32 to bool
+  ab = new uchar 512 0
+  nk = op_get_arg idx ab
+  if ne nk 64
+    ret false
+  end
+  ret op_hex_dec part ab 0 64 part dst 0 32 32
+end
+
+fn op_seal_fill_ids hdr edit uchar 128 seed edit uchar 32 to bool
+  tmp16 = new uchar 16 0
+  tmp32 = new uchar 32 0
+  if not op_read_arg_hex32 3 seed
+    ret false
+  end
+  if not op_read_arg_hex16 4 tmp16
+    ret false
+  end
+  for i ulong 16 unroll
+    put hdr add 32 i get tmp16 i
+  end
+  if ge argcnt 14
+    if not op_read_arg_hex16 13 tmp16
+      ret false
+    end
+    for i ulong 16 unroll
+      put hdr add 48 i get tmp16 i
+    end
+  end
+  if ge argcnt 15
+    if not op_read_arg_hex32 14 tmp32
+      ret false
+    end
+    for i ulong 32 unroll
+      put hdr add 64 i get tmp32 i
+    end
+  end
+  ret true
+end
+
+fn op_seal_fill_hdr hdr edit uchar 128 seed edit uchar 32 bbits edit ulong 1 to bool
+  ok = new ulong 1 0
+  if not op_seal_fill_ids hdr seed
+    ret false
+  end
+  v = op_arg_u64 5 ok
+  if or eq get ok 0 0 gt v 3
+    ret false
+  end
+  put hdr 12 uchar v
+  v = op_arg_u64 6 ok
+  if or eq get ok 0 0 gt v 4
+    ret false
+  end
+  put hdr 13 uchar v
+  v = op_arg_u64 7 ok
+  if or eq get ok 0 0 ge v 64
+    ret false
+  end
+  op_wr16 part hdr 0 128 14 v
+  v = op_arg_u64 8 ok
+  if eq get ok 0 0
+    ret false
+  end
+  op_wr16 part hdr 0 128 10 v
+  v = op_arg_u64 9 ok
+  if eq get ok 0 0
+    ret false
+  end
+  op_wr64 part hdr 0 128 16 v
+  v = op_arg_u64 10 ok
+  if eq get ok 0 0
+    ret false
+  end
+  op_wr64 part hdr 0 128 24 v
+  v = op_arg_u64 11 ok
+  if eq get ok 0 0
+    ret false
+  end
+  put bbits 0 v
+  ret true
+end
+
+fn op_read_arg_file idx ulong dst edit uchar * cap ulong to long
+  ab = new uchar 512 0
+  np = op_get_arg idx ab
+  if le np 0
+    ret -2
+  end
+  ret op_read_file part ab 0 ulong np ulong np dst cap
+end
+
+fn op_write_arg_file idx ulong src view uchar * n ulong to bool
+  ab = new uchar 512 0
+  no = op_get_arg idx ab
+  if le no 0
+    ret false
+  end
+  ret op_write_file part ab 0 ulong no ulong no src n
+end
+
+fn op_print_sha256_line src view uchar * n ulong to void
+  dig = new uchar 32 0
+  hx = new uchar 64 0
+  sha256_hash src dig
+  op_hex_enc part dig 0 32 32 part hx 0 64
+  op_puts part t_sha_pfx 0 len t_sha_pfx len t_sha_pfx
+  op_puts part hx 0 64 64
+  op_puts part t_nl 0 1 1
+end
+
+fn op_cmd_seal to int
+  hdr = new uchar 128 0
+  seed = new uchar 32 0
+  bbits = new ulong 1 0
+  pay = new uchar 65536 0
+  dst = new uchar 66048 0
+  if lt argcnt 13
+    ret 1
+  end
+  if not op_seal_fill_hdr hdr seed bbits
+    ret 1
+  end
+  plen = op_read_arg_file 12 part pay 0 65536 65536
+  if lt plen 0
+    ret 15
+  end
+  tot = op_seal_capsule hdr part pay 0 ulong plen seed get bbits 0 dst
+  if eq tot 0
+    ret 2
+  end
+  if not op_write_arg_file 2 part dst 0 tot tot
+    ret 15
+  end
+  op_print_sha256_line part dst 0 tot tot
+  ret 0
+end
+
+fn op_cmd_verify to int
+  raw = new uchar 66048 0
+  if lt argcnt 3
+    ret 1
+  end
+  rn = op_read_arg_file 2 part raw 0 66048 66048
+  if eq rn -2
+    ret 1
+  end
+  if lt rn 0
+    ret 15
+  end
+  rc = op_verify_capsule part raw 0 ulong rn ulong rn
+  if eq rc 0
+    op_puts part t_ok_nl 0 len t_ok_nl len t_ok_nl
+    ret 0
+  end
+  op_put_err rc
+  ret int rc
+end
+
+fn op_cmd_admit to int
+  sdir = new uchar 512 0
+  raw = new uchar 66048 0
+  tsv = new uchar 65536 0
+  tip = new uchar 32 0
+  args = new ulong 5 0
+  ok = new ulong 1 0
+  if lt argcnt 6
+    ret 1
+  end
+  ns = op_get_arg 4 sdir
+  if le ns 0
+    ret 1
+  end
+  put args 2 op_arg_u64 5 ok
+  if eq get ok 0 0
+    ret 1
+  end
+  if ge argcnt 7
+    if not op_read_arg_hex32 6 tip
+      ret 1
+    end
+    put args 3 1
+  end
+  rn = op_read_arg_file 2 part raw 0 66048 66048
+  tn = op_read_arg_file 3 part tsv 0 65536 65536
+  if or lt rn 0 lt tn 0
+    ret 15
+  end
+  put args 0 ulong rn
+  put args 1 ulong tn
+  put args 4 ulong ns
+  rc = op_admit_full raw tsv sdir args tip
+  if eq rc 0
+    op_puts part t_admit_ok 0 len t_admit_ok len t_admit_ok
+    ret 0
+  end
+  op_put_err rc
+  ret int rc
+end
+
+fn op_hash_arg_file idx ulong dig edit uchar 32 to bool
+  obuf = new uchar 65536 0
+  on = op_read_arg_file idx part obuf 0 65536 65536
+  if lt on 0
+    ret false
+  end
+  sha256_hash part obuf 0 ulong on dig
+  ret true
+end
+
+fn op_cmd_send_gate to int
+  raw = new uchar 66048 0
+  tsv = new uchar 65536 0
+  osha = new uchar 32 0
+  asha = new uchar 32 0
+  lens = new ulong 4 0
+  ok = new ulong 1 0
+  if lt argcnt 6
+    ret 1
+  end
+  put lens 3 op_arg_u64 5 ok
+  if eq get ok 0 0
+    ret 1
+  end
+  if ge argcnt 7
+    if not op_read_arg_hex32 6 asha
+      ret 1
+    end
+    put lens 2 1
+  end
+  rn = op_read_arg_file 2 part raw 0 66048 66048
+  tn = op_read_arg_file 3 part tsv 0 65536 65536
+  if or lt rn 0 lt tn 0
+    ret 15
+  end
+  if not op_hash_arg_file 4 osha
+    ret 15
+  end
+  put lens 0 ulong rn
+  put lens 1 ulong tn
+  rc = op_send_gate raw tsv lens osha asha
+  if eq rc 0
+    op_puts part t_send_ok 0 len t_send_ok len t_send_ok
+    ret 0
+  end
+  op_put_err rc
+  ret int rc
+end
+
+text t_st_tsv "00112233445566778899aabbccddeeff\tdroid-util\t0\tff\t5\t2000\t2\t8\t0\n11111111111111111111111111111111\trevoked\t2\tff\t5\t0\t1\t0\t1\n"
+text t_st_pay "hello omegese"
+
+fn op_selftest_codec to bool
+  seed = new uchar 32 7
+  hdr = new uchar 128 0
+  cap = new uchar 16 0
+  dst = new uchar 66048 0
+  tsv = new uchar 65536 0
+  tip = new uchar 32 0
+  pol = new ulong 8 0
+  args = new ulong 4 0
+  for i ulong 16
+    put cap i uchar add mul i 16 i
+    put hdr add 32 i get cap i
+  end
+  put hdr 12 uchar 0
+  put hdr 13 uchar 0
+  op_wr16 part hdr 0 128 14 2
+  op_wr16 part hdr 0 128 10 0
+  op_wr64 part hdr 0 128 16 1000
+  op_wr64 part hdr 0 128 24 1
+  tot = op_seal_capsule hdr part t_st_pay 0 len t_st_pay seed 8 dst
+  if eq tot 0
+    ret false
+  end
+  if ne op_verify_capsule part dst 0 tot tot 0
+    ret false
+  end
+  for i ulong len t_st_tsv bound 2048
+    put tsv i get t_st_tsv i
+  end
+  put args 0 tot
+  put args 1 len t_st_tsv
+  put args 2 1500
+  put args 3 0
+  if ne op_admit_pure dst tsv args tip pol 0
+    ret false
+  end
+  note Negative control: expired timestamp must return 7
+  put args 2 2500
+  if ne op_admit_pure dst tsv args tip pol 7
+    ret false
+  end
+  note Negative control: 1-bit payload tamper must return 3
+  put dst 132 xor get dst 132 uchar 1
+  if ne op_verify_capsule part dst 0 tot tot 3
+    ret false
+  end
+  ret true
+end
+
+fn op_selftest_send to bool
+  seed = new uchar 32 9
+  hdr = new uchar 128 0
+  dst = new uchar 66048 0
+  tsv = new uchar 65536 0
+  osha = new uchar 32 42
+  asha = new uchar 32 42
+  bsha = new uchar 32 43
+  lens = new ulong 4 0
+  for i ulong 16
+    put hdr add 32 i uchar add mul i 16 i
+  end
+  for i ulong len t_st_tsv bound 2048
+    put tsv i get t_st_tsv i
+  end
+  note Case 1: native UTILITY + DROID_NEGOTIATE allows auto-send (rc=0)
+  put hdr 12 uchar 0
+  op_wr16 part hdr 0 128 10 0
+  op_wr64 part hdr 0 128 16 1000
+  op_wr64 part hdr 0 128 24 1
+  tot = op_seal_capsule hdr part t_st_pay 0 len t_st_pay seed 0 dst
+  if eq tot 0
+    ret false
+  end
+  put lens 0 tot
+  put lens 1 len t_st_tsv
+  put lens 2 0
+  put lens 3 1500
+  if ne op_send_gate dst tsv lens osha asha 0
+    ret false
+  end
+  note Case 2: LEGACY_BRIDGE must refuse without approval (rc=13)
+  op_wr16 part hdr 0 128 10 OP_FLG_LEGACY
+  tot = op_seal_capsule hdr part t_st_pay 0 len t_st_pay seed 0 dst
+  put lens 0 tot
+  put lens 2 0
+  if ne op_send_gate dst tsv lens osha asha 13
+    ret false
+  end
+  note Case 3: LEGACY_BRIDGE with wrong approval SHA refuses (rc=13)
+  put lens 2 1
+  if ne op_send_gate dst tsv lens osha bsha 13
+    ret false
+  end
+  note Case 4: LEGACY_BRIDGE with matching approval SHA passes (rc=0)
+  if ne op_send_gate dst tsv lens osha asha 0
+    ret false
+  end
+  ret true
+end
+
+fn op_cmd_selftest to int
+  if not op_selftest_codec
+    op_put_err 91
+    ret 91
+  end
+  if not op_selftest_send
+    op_put_err 92
+    ret 92
+  end
+  op_puts part t_self_ok 0 len t_self_ok len t_self_ok
+  ret 0
+end
+
+fn main to int
+  cmd = new uchar 512 0
+  if lt argcnt 2
+    op_puts part t_usage 0 len t_usage len t_usage
+    ret 1
+  end
+  n = op_get_arg 1 cmd
+  if le n 0
+    ret 1
+  end
+  un = ulong n
+  if op_str_eq part cmd 0 un un part t_cmd_keygen 0 len t_cmd_keygen len t_cmd_keygen
+    ret op_cmd_keygen
+  end
+  if op_str_eq part cmd 0 un un part t_cmd_seal 0 len t_cmd_seal len t_cmd_seal
+    ret op_cmd_seal
+  end
+  if op_str_eq part cmd 0 un un part t_cmd_verify 0 len t_cmd_verify len t_cmd_verify
+    ret op_cmd_verify
+  end
+  if op_str_eq part cmd 0 un un part t_cmd_admit 0 len t_cmd_admit len t_cmd_admit
+    ret op_cmd_admit
+  end
+  if op_str_eq part cmd 0 un un part t_cmd_send 0 len t_cmd_send len t_cmd_send
+    ret op_cmd_send_gate
+  end
+  if op_str_eq part cmd 0 un un part t_cmd_self 0 len t_cmd_self len t_cmd_self
+    ret op_cmd_selftest
+  end
+  op_puts part t_usage 0 len t_usage len t_usage
+  ret 1
+end

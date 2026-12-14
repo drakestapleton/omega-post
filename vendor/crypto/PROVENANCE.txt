@@ -1,0 +1,23 @@
+# Vendored Pure-OM-2 Cryptographic Units
+
+All files in vendor/crypto/ are copied byte-for-byte from pinned first-party AIEN repositories:
+
+omtls commit 37095fc4895f996e787fd28c7c001f0146fcf51a:
+  vendor/omega-mcp/sha256-om2.om -> vendor/crypto/sha256-om2.om
+    sha256 dbf002dd6aa36585632b9d01d98ac3f0bd2fa0f0475082940de53638847994bb
+  src/ct/cmp.om                  -> vendor/crypto/ct_cmp.om
+    sha256 4adc6a53ffabf4947004eba04201a8664aa1774746f6427845cef4f04b73e9e2
+
+omega-halo commit e704e6fe3ed7d7961ea174daa0b2b5cd85f38d02:
+  src/crypto/sha512.om           -> vendor/crypto/sha512.om
+    sha256 069a54b75484221bc7dbacfbea744ca9002c295f4f34f2c3905b0776450e3ce2
+  src/crypto/ed25519.om          -> vendor/crypto/ed25519.om
+    sha256 cb816c4722c2bbde3f96fa1d8ac43542ff0674202a314511001af98f86e08aa7
+  src/crypto/ed_sign.om          -> vendor/crypto/ed_sign.om
+    sha256 de9539ae8471d5970c44e152625740f314d1e6f70bc0efbb483f028539720df1
+
+Honest security note:
+  - ct_cmp.om is constant-time audited via omtls ctscan.
+  - ed25519.om (RFC 8032 strict verify) operates on public inputs only.
+  - ed_sign.om (RFC 8032 sign) and sha512.om are variable-time and intended strictly
+    for local owner-controlled signing hosts, not shared untrusted multi-tenant hosts.

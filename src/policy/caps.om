@@ -1,0 +1,139 @@
+note omega-post/src/policy/caps.om: Scoped Capability Address policy table (caps.tsv) parser (Pure OM-2).
+note Policy output layout (ulong 8):
+note   pol[0]=found, pol[1]=max_plane, pol[2]=allowed_intents, pol[3]=rate_limit,
+note   pol[4]=expires_ns, pol[5]=autonomy_mode, pol[6]=bond_min_bits, pol[7]=revoked.
+
+const OP_AUT_SILENT ulong 0
+const OP_AUT_DRAFT ulong 1
+const OP_AUT_NEGOT ulong 2
+const OP_AUT_HUMAN ulong 3
+
+fn op_tsv_field line view uchar * llen ulong fidx ulong outb edit uchar 128 to ulong
+  cur = ulong 0
+  pos = ulong 0
+  outn = ulong 0
+  while lt pos llen bound 1024
+    c = get line pos
+    if eq c uchar 9
+      cur = add cur 1
+      if gt cur fidx
+        ret outn
+      end
+    else
+      if eq cur fidx
+        if lt outn 128
+          put outb outn c
+          outn = add outn 1
+        end
+      end
+    end
+    pos = add pos 1
+  end
+  if eq cur fidx
+    ret outn
+  end
+  ret 0
+end
+
+fn op_caps_parse_u64 line view uchar * llen ulong fidx ulong ok edit ulong 1 to ulong
+  fb = new uchar 128 0
+  fnl = op_tsv_field line llen fidx fb
+  ret op_parse_u64 part fb 0 fnl fnl ok
+end
+
+fn op_caps_parse_hex line view uchar * llen ulong fidx ulong ok edit ulong 1 to ulong
+  fb = new uchar 128 0
+  fnl = op_tsv_field line llen fidx fb
+  ret op_parse_hex64 part fb 0 fnl fnl ok
+end
+
+fn op_caps_parse_line line view uchar * llen ulong cap_id view uchar 16 pol edit ulong 8 to bool
+  fb = new uchar 128 0
+  cid = new uchar 16 0
+  ok = new ulong 1 0
+  if eq llen 0
+    ret false
+  end
+  if eq get line 0 uchar 35
+    ret false
+  end
+  fn0 = op_tsv_field line llen 0 fb
+  if ne fn0 32
+    ret false
+  end
+  if not op_hex_dec part fb 0 32 part cid 0 16 16
+    ret false
+  end
+  if not ot_ct_eq16 cid cap_id
+    ret false
+  end
+  v = op_caps_parse_u64 line llen 2 ok
+  if or eq get ok 0 0 gt v 3
+    ret false
+  end
+  put pol 1 v
+  v = op_caps_parse_hex line llen 3 ok
+  if eq get ok 0 0
+    ret false
+  end
+  put pol 2 v
+  v = op_caps_parse_u64 line llen 4 ok
+  if eq get ok 0 0
+    ret false
+  end
+  put pol 3 v
+  v = op_caps_parse_u64 line llen 5 ok
+  if eq get ok 0 0
+    ret false
+  end
+  put pol 4 v
+  v = op_caps_parse_u64 line llen 6 ok
+  if or eq get ok 0 0 gt v 3
+    ret false
+  end
+  put pol 5 v
+  v = op_caps_parse_u64 line llen 7 ok
+  if or eq get ok 0 0 gt v 256
+    ret false
+  end
+  put pol 6 v
+  v = op_caps_parse_u64 line llen 8 ok
+  if or eq get ok 0 0 gt v 1
+    ret false
+  end
+  put pol 7 v
+  put pol 0 1
+  ret true
+end
+
+fn op_caps_lookup tsv view uchar * tlen ulong cap_id view uchar 16 pol edit ulong 8 to bool
+  for i ulong 8 unroll
+    put pol i 0
+  end
+  pos = ulong 0
+  while lt pos tlen bound 65536
+    ls = pos
+    while lt pos tlen bound 65536
+      if eq get tsv pos uchar 10
+        break
+      end
+      pos = add pos 1
+    end
+    lend = pos
+    if gt lend ls
+      if eq get tsv sub lend 1 uchar 13
+        lend = sub lend 1
+      end
+    end
+    llen = sub lend ls
+    if gt llen 0
+      if op_caps_parse_line part tsv ls llen llen cap_id pol
+        ret true
+      end
+    end
+    if lt pos tlen
+      pos = add pos 1
+    end
+  end
+  ret false
+end

@@ -1,0 +1,5 @@
+build/
+omc
+*.err
+*.tmp
+.DS_Store

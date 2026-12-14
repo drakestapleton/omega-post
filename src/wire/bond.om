@@ -1,0 +1,110 @@
+note omega-post/src/wire/bond.om: Proof-of-Care bond verifier and bounded solver (Pure OM-2).
+note Digest = SHA-256("OMPOST01-BOND-V1" || cap_id[16] || pubkey[32] || payload_hash[32] || nonce_le[8])
+note Bond block layout (40 bytes):
+note   0..4   difficulty_bits (u32 LE)
+note   4..8   reserved (u32 LE, must be 0)
+note   8..16  nonce (u64 LE)
+note   16..24 reserved2 (u64 LE, must be 0)
+note   24..40 cap_id_echo (u8[16], must equal header cap_id)
+
+text t_op_bond_dom "OMPOST01-BOND-V1"
+
+fn op_bond_leadz dig view uchar 32 to ulong
+  cnt = ulong 0
+  for i ulong 32
+    b = ulong get dig i
+    if eq b 0
+      cnt = add cnt 8
+    else
+      if lt b 128
+        cnt = add cnt 1
+      end
+      if lt b 64
+        cnt = add cnt 1
+      end
+      if lt b 32
+        cnt = add cnt 1
+      end
+      if lt b 16
+        cnt = add cnt 1
+      end
+      if lt b 8
+        cnt = add cnt 1
+      end
+      if lt b 4
+        cnt = add cnt 1
+      end
+      if lt b 2
+        cnt = add cnt 1
+      end
+      ret cnt
+    end
+  end
+  ret cnt
+end
+
+fn op_bond_digest cap_id view uchar 16 pubkey view uchar 32 phash view uchar 32 nonce ulong dig edit uchar 32 to void
+  buf = new uchar 104 0
+  for i ulong 16 unroll
+    put buf i get t_op_bond_dom i
+  end
+  for i ulong 16 unroll
+    put buf add 16 i get cap_id i
+  end
+  for i ulong 32 unroll
+    put buf add 32 i get pubkey i
+  end
+  for i ulong 32 unroll
+    put buf add 64 i get phash i
+  end
+  op_wr64 buf 96 nonce
+  sha256_hash part buf 0 104 dig
+end
+
+fn op_bond_verify bond view uchar 40 cap_id view uchar 16 pubkey view uchar 32 phash view uchar 32 min_bits ulong to bool
+  diff = op_rd32 bond 0
+  rsv1 = op_rd32 bond 4
+  nonce = op_rd64 bond 8
+  rsv2 = op_rd64 bond 16
+  echo = new uchar 16 0
+  dig = new uchar 32 0
+  if or ne rsv1 0 ne rsv2 0
+    ret false
+  end
+  if or lt diff min_bits gt diff 256
+    ret false
+  end
+  for i ulong 16 unroll
+    put echo i get bond add 24 i
+  end
+  if not ot_ct_eq16 echo cap_id
+    ret false
+  end
+  op_bond_digest cap_id pubkey phash nonce dig
+  lz = op_bond_leadz dig
+  ret ge lz diff
+end
+
+fn op_bond_mine cap_id view uchar 16 pubkey view uchar 32 phash view uchar 32 bits ulong bond edit uchar 40 to bool
+  dig = new uchar 32 0
+  if gt bits 24
+    ret false
+  end
+  for i ulong 40
+    put bond i 0
+  end
+  op_wr32 bond 0 bits
+  for i ulong 16 unroll
+    put bond add 24 i get cap_id i
+  end
+  nonce = ulong 0
+  while lt nonce 20000000 bound 20000000
+    op_bond_digest cap_id pubkey phash nonce dig
+    if ge op_bond_leadz dig bits
+      op_wr64 bond 8 nonce
+      ret true
+    end
+    nonce = add nonce 1
+  end
+  ret false
+end

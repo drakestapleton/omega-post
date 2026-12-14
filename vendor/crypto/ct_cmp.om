@@ -1,0 +1,43 @@
+note omtls shared constant-time helpers (ot_ct_). CT core: sized arrays, unrolled loops, constant indices.
+note ot_ct_lo8 gives the low byte of x as a uchar with no branch: a plain `uchar v` conversion emits a range check
+note (a conditional branch to a trap-5 stub); `and x 255` is exact in f64 and UCVTF/FCVTZU/UQXTN narrow it with no
+note branch and no trap site (checked on the emitted code with objdump, omc f4fa7951).
+fn ot_ct_lo8 x ulong to uchar inline
+ret uchar f64 and x 255
+end
+note Equality of two sized byte arrays: OR of the XORs (0..255), then bit 63 of acc - 1 is 1 exactly when acc is 0.
+fn ot_ct_eq16 a view uchar 16 b view uchar 16 to bool
+acc = ulong 0
+for i ulong 16 unroll
+acc = or acc ulong xor get a i get b i
+end
+ret eq and shr sub acc 1 63 1 1
+end
+fn ot_ct_eq32 a view uchar 32 b view uchar 32 to bool
+acc = ulong 0
+for i ulong 32 unroll
+acc = or acc ulong xor get a i get b i
+end
+ret eq and shr sub acc 1 63 1 1
+end
+fn ot_ct_eq48 a view uchar 48 b view uchar 48 to bool
+acc = ulong 0
+for i ulong 48 unroll
+acc = or acc ulong xor get a i get b i
+end
+ret eq and shr sub acc 1 63 1 1
+end
+fn ot_ct_eq64 a view uchar 64 b view uchar 64 to bool
+acc = ulong 0
+for i ulong 64 unroll
+acc = or acc ulong xor get a i get b i
+end
+ret eq and shr sub acc 1 63 1 1
+end
+fn ot_ct_zero32 a view uchar 32 to bool
+acc = ulong 0
+for i ulong 32 unroll
+acc = or acc ulong get a i
+end
+ret eq and shr sub acc 1 63 1 1
+end

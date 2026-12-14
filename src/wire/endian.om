@@ -1,0 +1,154 @@
+note omega-post/src/wire/endian.om: Little-endian integer codecs and hex helpers (Pure OM-2).
+note Prefix: op_
+
+fn op_rd16 b view uchar * off ulong to ulong
+  b0 = ulong get b off
+  b1 = ulong get b add off 1
+  ret or b0 shl b1 8
+end
+
+fn op_rd32 b view uchar * off ulong to ulong
+  lo = op_rd16 b off
+  hi = op_rd16 b add off 2
+  ret or lo shl hi 16
+end
+
+fn op_rd64 b view uchar * off ulong to ulong
+  lo = op_rd32 b off
+  hi = op_rd32 b add off 4
+  ret or lo shl hi 32
+end
+
+fn op_wr16 b edit uchar * off ulong v ulong to void
+  put b off uchar and v 255
+  put b add off 1 uchar and shr v 8 255
+end
+
+fn op_wr32 b edit uchar * off ulong v ulong to void
+  op_wr16 b off v
+  op_wr16 b add off 2 shr v 16
+end
+
+fn op_wr64 b edit uchar * off ulong v ulong to void
+  op_wr32 b off v
+  op_wr32 b add off 4 shr v 32
+end
+
+fn op_hex_nib c uchar to int
+  if and ge c uchar 48 le c uchar 57
+    ret int sub c uchar 48
+  end
+  if and ge c uchar 97 le c uchar 102
+    ret add 10 int sub c uchar 97
+  end
+  if and ge c uchar 65 le c uchar 70
+    ret add 10 int sub c uchar 65
+  end
+  ret -1
+end
+
+fn op_hex_ch v ulong to uchar
+  if lt v 10
+    ret uchar add 48 v
+  end
+  ret uchar add 87 v
+end
+
+fn op_hex_dec src view uchar * dst edit uchar * nbytes ulong to bool
+  if ne len src mul nbytes 2
+    ret false
+  end
+  if lt len dst nbytes
+    ret false
+  end
+  for i ulong nbytes bound 1024
+    hi = op_hex_nib get src mul i 2
+    lo = op_hex_nib get src add mul i 2 1
+    if or lt hi 0 lt lo 0
+      ret false
+    end
+    put dst i uchar or shl ulong hi 4 ulong lo
+  end
+  ret true
+end
+
+fn op_hex_enc src view uchar * nbytes ulong dst edit uchar * to void
+  for i ulong nbytes bound 1024
+    v = ulong get src i
+    put dst mul i 2 op_hex_ch shr v 4
+    put dst add mul i 2 1 op_hex_ch and v 15
+  end
+end
+
+fn op_is_zero16 a view uchar 16 to bool
+  acc = ulong 0
+  for i ulong 16 unroll
+    acc = or acc ulong get a i
+  end
+  ret eq acc 0
+end
+
+fn op_is_zero32 a view uchar 32 to bool
+  ret ot_ct_zero32 a
+end
+
+fn op_parse_u64 s view uchar * n ulong ok edit ulong 1 to ulong
+  if eq n 0
+    put ok 0 0
+    ret 0
+  end
+  v = ulong 0
+  for i ulong n bound 32
+    c = get s i
+    if or lt c uchar 48 gt c uchar 57
+      put ok 0 0
+      ret 0
+    end
+    d = ulong sub c uchar 48
+    if gt v 1844674407370955161
+      put ok 0 0
+      ret 0
+    end
+    v = add mul v 10 d
+  end
+  put ok 0 1
+  ret v
+end
+
+fn op_parse_hex64 s view uchar * n ulong ok edit ulong 1 to ulong
+  if or eq n 0 gt n 16
+    put ok 0 0
+    ret 0
+  end
+  v = ulong 0
+  for i ulong n bound 16
+    nib = op_hex_nib get s i
+    if lt nib 0
+      put ok 0 0
+      ret 0
+    end
+    v = or shl v 4 ulong nib
+  end
+  put ok 0 1
+  ret v
+end
+
+fn op_fmt_u64 v ulong dst edit uchar * to ulong
+  tmp = new uchar 32 0
+  if eq v 0
+    put dst 0 uchar 48
+    ret 1
+  end
+  k = ulong 0
+  x = v
+  while gt x 0 bound 24
+    d = rem x 10
+    put tmp k uchar add 48 d
+    x = div x 10
+    k = add k 1
+  end
+  for i ulong k bound 24
+    put dst i get tmp sub sub k 1 i
+  end
+  ret k
+end

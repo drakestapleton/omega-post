@@ -1,0 +1,167 @@
+note omega-post/src/policy/replay.om: Durable monotonic replay guard and rate counter (Pure OM-2).
+note Uses flock(LOCK_EX) + .tmp write + fsync + renames(atomic) per (sender_pubkey, cap_id).
+note State file format (24 bytes LE): last_seq (u64) || last_ts (u64) || count (u64).
+
+text t_op_ctr_pfx "/ctr_"
+text t_op_ext_dat ".dat"
+text t_op_ext_tmp ".tmp"
+text t_op_ext_lck ".lock"
+
+fn op_buf_app dst edit uchar 512 cur ulong src view uchar * slen ulong to ulong
+  if gt add cur slen 512
+    ret cur
+  end
+  for i ulong slen bound 512
+    put dst add cur i get src i
+  end
+  ret add cur slen
+end
+
+fn op_replay_key_hex pk view uchar 32 cap_id view uchar 16 hex16 edit uchar 16 to void
+  pre = new uchar 48 0
+  dig = new uchar 32 0
+  for i ulong 32 unroll
+    put pre i get pk i
+  end
+  for i ulong 16 unroll
+    put pre add 32 i get cap_id i
+  end
+  sha256_hash part pre 0 48 dig
+  op_hex_enc part dig 0 8 8 part hex16 0 16
+end
+
+fn op_build_ctr_path sdir view uchar * hex16 view uchar 16 ext view uchar * dst edit uchar 512 to ulong
+  n = ulong 0
+  n = op_buf_app dst n sdir len sdir
+  n = op_buf_app dst n part t_op_ctr_pfx 0 len t_op_ctr_pfx len t_op_ctr_pfx
+  n = op_buf_app dst n part hex16 0 16 16
+  n = op_buf_app dst n ext len ext
+  ret n
+end
+
+fn op_pack_rename p1 view uchar 512 n1 ulong p2 view uchar 512 n2 ulong pk edit uchar 1040 to ulong
+  put pk 0 uchar 2
+  put pk 1 uchar 0
+  op_wr16 part pk 0 1040 2 n1
+  for i ulong n1 bound 512
+    put pk add 4 i get p1 i
+  end
+  off2 = add 4 n1
+  op_wr16 part pk 0 1040 off2 n2
+  for i ulong n2 bound 512
+    put pk add add off2 2 i get p2 i
+  end
+  ret add add off2 2 n2
+end
+
+fn op_read_all_fd fd int buf edit uchar * cap ulong to long
+  tot = ulong 0
+  while lt tot cap bound 65536
+    k = read fd buf tot sub cap tot
+    if lt k 0
+      ret k
+    end
+    if eq k 0
+      ret long tot
+    end
+    tot = add tot ulong k
+  end
+  ret long tot
+end
+
+fn op_write_all_fd fd int buf view uchar * n ulong to bool
+  tot = ulong 0
+  while lt tot n bound 65536
+    k = write fd buf tot sub n tot
+    if le k 0
+      ret false
+    end
+    tot = add tot ulong k
+  end
+  ret true
+end
+
+fn op_replay_read_dat p_dat view uchar 512 nd ulong st edit ulong 3 to void
+  rec = new uchar 24 0
+  put st 0 0
+  put st 1 0
+  put st 2 0
+  dfd = fopen p_dat 0 nd 0 0
+  if ge dfd 0
+    rk = op_read_all_fd int dfd part rec 0 24 24
+    cl = fclose int dfd
+    if eq rk 24
+      put st 0 op_rd64 part rec 0 24 0
+      put st 1 op_rd64 part rec 0 24 8
+      put st 2 op_rd64 part rec 0 24 16
+    end
+  end
+end
+
+fn op_replay_commit_dat p_tmp view uchar 512 nt ulong p_dat view uchar 512 nd ulong st view ulong 3 to bool
+  rec = new uchar 24 0
+  rpk = new uchar 1040 0
+  op_wr64 part rec 0 24 0 get st 0
+  op_wr64 part rec 0 24 8 get st 1
+  op_wr64 part rec 0 24 16 get st 2
+  tfd = fopen p_tmp 0 nt 577 384
+  if lt tfd 0
+    ret false
+  end
+  okw = op_write_all_fd int tfd part rec 0 24 24
+  fs = fsync int tfd
+  cl = fclose int tfd
+  if or not okw lt fs 0
+    ret false
+  end
+  rlen = op_pack_rename p_tmp nt p_dat nd rpk
+  rn = renames rpk 0 rlen 0
+  ret eq rn 0
+end
+
+note Check and atomically commit (seq, ts, rate_limit) for (pk, cap_id) in sdir.
+note meta[0]=seq, meta[1]=ts, meta[2]=rate_limit.
+note Returns 0=OK, 11=REPLAY, 12=RATE_LIMIT, 15=IO_ERR.
+fn op_replay_check_commit sdir view uchar * pk view uchar 32 cap_id view uchar 16 meta view ulong 3 to ulong
+  hex16 = new uchar 16 0
+  p_lck = new uchar 512 0
+  p_dat = new uchar 512 0
+  p_tmp = new uchar 512 0
+  st = new ulong 3 0
+  op_replay_key_hex pk cap_id hex16
+  nl = op_build_ctr_path sdir hex16 part t_op_ext_lck 0 len t_op_ext_lck p_lck
+  nd = op_build_ctr_path sdir hex16 part t_op_ext_dat 0 len t_op_ext_dat p_dat
+  nt = op_build_ctr_path sdir hex16 part t_op_ext_tmp 0 len t_op_ext_tmp p_tmp
+  lfd = fopen p_lck 0 nl 66 384
+  if lt lfd 0
+    ret 15
+  end
+  lk = flock int lfd 2
+  if lt lk 0
+    cl0 = fclose int lfd
+    ret 15
+  end
+  op_replay_read_dat p_dat nd st
+  rc = ulong 0
+  if or eq get meta 0 0 le get meta 0 get st 0
+    rc = 11
+  else
+    if lt get meta 1 get st 1
+      rc = 11
+    else
+      if and gt get meta 2 0 ge get st 2 get meta 2
+        rc = 12
+      else
+        put st 0 get meta 0
+        put st 1 get meta 1
+        put st 2 add get st 2 1
+        if not op_replay_commit_dat p_tmp nt p_dat nd st
+          rc = 15
+        end
+      end
+    end
+  end
+  ul = flock int lfd 8
+  cl1 = fclose int lfd
+  ret rc
+end

@@ -1,0 +1,120 @@
+note omega-post/src/policy/admit.om: Tier-0 admission engine and OMCG01 send gate (Pure OM-2).
+note Returns canonical spec/OMPOST01.md exit codes (0..15).
+
+note Pure policy check (no filesystem I/O): checks wire, hash, Ed25519, capability,
+note revocation, expiry, plane ceiling, intent bit, Proof-of-Care bond, and state DAG.
+note args[0]=rlen, args[1]=tlen, args[2]=now_ns, args[3]=has_tip (0/1).
+fn op_admit_pure raw view uchar 66048 tsv view uchar 65536 args view ulong 4 tip view uchar 32 pol edit ulong 8 to ulong
+  cap_id = new uchar 16 0
+  pk = new uchar 32 0
+  ph = new uchar 32 0
+  bond = new uchar 40 0
+  rlen = get args 0
+  tlen = get args 1
+  vrc = op_verify_capsule part raw 0 rlen rlen
+  if ne vrc 0
+    ret vrc
+  end
+  op_copy_16 part raw 0 rlen 32 cap_id
+  if not op_caps_lookup part tsv 0 tlen tlen cap_id pol
+    ret 5
+  end
+  if ne get pol 7 0
+    ret 6
+  end
+  if and gt get pol 4 0 gt get args 2 get pol 4
+    ret 7
+  end
+  if gt ulong get raw 12 get pol 1
+    ret 8
+  end
+  ic = op_rd16 part raw 0 rlen 14
+  if eq and get pol 2 shl ulong 1 ic 0
+    ret 9
+  end
+  if gt get pol 6 0
+    if eq and op_rd16 part raw 0 rlen 10 OP_FLG_BOND 0
+      ret 10
+    end
+    plen = op_rd32 part raw 0 rlen 128
+    op_copy_32 part raw 0 rlen add 132 plen pk
+    op_copy_32 part raw 0 rlen 96 ph
+    op_copy_40 part raw 0 rlen add add 132 plen OP_TRAIL_LEN bond
+    if not op_bond_verify bond cap_id pk ph get pol 6
+      ret 10
+    end
+  end
+  ret op_state_validate part raw 0 rlen rlen tip ne get args 3 0
+end
+
+fn op_admit_replay_step raw view uchar 66048 rlen ulong sdir view uchar 512 slen ulong rlim ulong to ulong
+  pk = new uchar 32 0
+  cap_id = new uchar 16 0
+  meta = new ulong 3 0
+  plen = op_rd32 part raw 0 rlen 128
+  op_copy_32 part raw 0 rlen add 132 plen pk
+  op_copy_16 part raw 0 rlen 32 cap_id
+  put meta 0 op_rd64 part raw 0 rlen 24
+  put meta 1 op_rd64 part raw 0 rlen 16
+  put meta 2 rlim
+  ret op_replay_check_commit part sdir 0 slen pk cap_id meta
+end
+
+note Full admission: pure check + durable monotonic replay & rate budget commit.
+note args[0]=rlen, args[1]=tlen, args[2]=now_ns, args[3]=has_tip, args[4]=sdir_len.
+fn op_admit_full raw view uchar 66048 tsv view uchar 65536 sdir view uchar 512 args view ulong 5 tip view uchar 32 to ulong
+  pol = new ulong 8 0
+  pargs = new ulong 4 0
+  for i ulong 4 unroll
+    put pargs i get args i
+  end
+  prc = op_admit_pure raw tsv pargs tip pol
+  if ne prc 0
+    ret prc
+  end
+  ret op_admit_replay_step raw get args 0 sdir get args 4 get pol 3
+end
+
+note OMCG01 Hard Send Lock:
+note lens[0]=rlen, lens[1]=tlen, lens[2]=has_appr (0/1), lens[3]=now_ns.
+note Outbound delivery is permitted (returns 0) iff EITHER:
+note   (a) has_appr == 1 AND appr_sha == out_sha (SHA-256 of exact outbound bytes), OR
+note   (b) (flags & OP_FLG_LEGACY) == 0 AND cap.autonomy_mode == OP_AUT_NEGOT
+note       AND plane == OP_PLANE_UTIL AND cap is active (found, !revoked, !expired).
+note Otherwise returns 13 (SEND_LOCKED) or underlying verification error.
+fn op_send_gate raw view uchar 66048 tsv view uchar 65536 lens view ulong 4 out_sha view uchar 32 appr_sha view uchar 32 to ulong
+  pol = new ulong 8 0
+  cap_id = new uchar 16 0
+  rlen = get lens 0
+  tlen = get lens 1
+  vrc = op_verify_capsule part raw 0 rlen rlen
+  if ne vrc 0
+    ret vrc
+  end
+  op_copy_16 part raw 0 rlen 32 cap_id
+  if not op_caps_lookup part tsv 0 tlen tlen cap_id pol
+    ret 5
+  end
+  if ne get pol 7 0
+    ret 6
+  end
+  if and gt get pol 4 0 gt get lens 3 get pol 4
+    ret 7
+  end
+  if ne get lens 2 0
+    if ot_ct_eq32 out_sha appr_sha
+      ret 0
+    end
+    ret 13
+  end
+  if ne and op_rd16 part raw 0 rlen 10 OP_FLG_LEGACY 0
+    ret 13
+  end
+  if ne ulong get raw 12 OP_PLANE_UTIL
+    ret 13
+  end
+  if ne get pol 5 OP_AUT_NEGOT
+    ret 13
+  end
+  ret 0
+end

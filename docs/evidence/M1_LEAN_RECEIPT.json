@@ -1,0 +1,59 @@
+{
+  "kind": "lean4_proof_receipt",
+  "repo": "omega-post",
+  "milestone": "M1",
+  "file": "proofs/PostSafety.lean",
+  "lean_version": "4.36.0",
+  "command": "lean -DwarningAsError=true proofs/PostSafety.lean",
+  "verdict": "PASS",
+  "sorry_count": 0,
+  "native_decide_count": 0,
+  "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "positive_theorems": [
+    "OmegaPost.revoked_cap_always_rejected",
+    "OmegaPost.expired_cap_always_rejected",
+    "OmegaPost.plane_ceiling_never_exceeded",
+    "OmegaPost.intent_must_be_permitted",
+    "OmegaPost.replay_rejected_after_commit",
+    "OmegaPost.rate_limit_preserved",
+    "OmegaPost.legacy_bridge_never_auto_sends",
+    "OmegaPost.damaged_emergency_never_triggers",
+    "OmegaPost.state_dag_root_requires_propose_and_zero_parent"
+  ],
+  "broken_model_controls": [
+    {
+      "name": "negative_control_revoked_admitted_in_broken_model",
+      "refuted": true,
+      "verdict": "REFUTED_AS_EXPECTED",
+      "axioms": []
+    },
+    {
+      "name": "negative_control_plane_escalated_in_broken_model",
+      "refuted": true,
+      "verdict": "REFUTED_AS_EXPECTED",
+      "axioms": []
+    },
+    {
+      "name": "negative_control_legacy_autosends_in_broken_model",
+      "refuted": true,
+      "verdict": "REFUTED_AS_EXPECTED",
+      "axioms": []
+    },
+    {
+      "name": "negative_control_replay_succeeds_in_broken_model",
+      "refuted": true,
+      "verdict": "REFUTED_AS_EXPECTED",
+      "axioms": []
+    }
+  ],
+  "model_to_system_link": {
+    "admitPure": "src/policy/admit.om:op_admit_pure",
+    "replayStep": "src/policy/replay.om:op_replay_check_commit",
+    "stateDagOk": "src/wire/state_obj.om:op_state_validate",
+    "sendGate": "src/policy/admit.om:op_send_gate"
+  }
+}

@@ -1,0 +1,77 @@
+note omega-post/src/wire/state_obj.om: Living State Object DAG transition validator (Pure OM-2).
+note Transition payload layout (when flags & OP_FLG_STATE_PATCH != 0):
+note   0      op (u8): 1=PROPOSE, 2=COUNTER, 3=ACCEPT, 4=REJECT, 5=CANCEL, 6=SUPERSEDE, 7=NOTE
+note   1      state_flags (u8, must be 0)
+note   2..4   body_len (u16 LE, must equal plen - 36)
+note   4..36  prev_state_hash (32 B)
+note   36..   body bytes
+
+const OP_ST_PROPOSE ulong 1
+const OP_ST_COUNTER ulong 2
+const OP_ST_ACCEPT ulong 3
+const OP_ST_REJECT ulong 4
+const OP_ST_CANCEL ulong 5
+const OP_ST_SUPERSEDE ulong 6
+const OP_ST_NOTE ulong 7
+
+note Validate Living State Object transition against expected_tip (all-zero for new object).
+note Returns 0=OK, 14=STATE_DAG_ERR.
+fn op_state_validate raw view uchar * rlen ulong expected_tip view uchar 32 has_tip bool to ulong
+  oid = new uchar 16 0
+  ph = new uchar 32 0
+  prev = new uchar 32 0
+  flg = op_rd16 raw 10
+  if eq and flg OP_FLG_STATE_PATCH 0
+    ret 0
+  end
+  plen = op_rd32 raw 128
+  if lt plen 36
+    ret 14
+  end
+  if lt rlen add 132 plen
+    ret 14
+  end
+  op_copy_16 raw 48 oid
+  if op_is_zero16 oid
+    ret 14
+  end
+  op_copy_32 raw 64 ph
+  op = ulong get raw 132
+  sflg = ulong get raw 133
+  blen = op_rd16 raw 134
+  if or lt op 1 gt op 7
+    ret 14
+  end
+  if ne sflg 0
+    ret 14
+  end
+  if ne add 36 blen plen
+    ret 14
+  end
+  op_copy_32 raw 136 prev
+  if not has_tip
+    if ne op OP_ST_PROPOSE
+      ret 14
+    end
+    if not op_is_zero32 ph
+      ret 14
+    end
+    if not op_is_zero32 prev
+      ret 14
+    end
+    ret 0
+  end
+  if eq op OP_ST_PROPOSE
+    ret 14
+  end
+  if op_is_zero32 ph
+    ret 14
+  end
+  if not ot_ct_eq32 ph expected_tip
+    ret 14
+  end
+  if not ot_ct_eq32 prev expected_tip
+    ret 14
+  end
+  ret 0
+end

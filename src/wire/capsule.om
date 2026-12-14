@@ -1,0 +1,243 @@
+note omega-post/src/wire/capsule.om: OMPOST01 128-byte fixed header + Ed25519 sign/verify codec (Pure OM-2).
+note Wire layout:
+note   [0..128)      Fixed Header (128 B)
+note   [128..132)    payload_len (u32 LE, <= 65536)
+note   [132..132+N)  payload bytes
+note   [132+N..164+N) sender_pubkey (32 B)
+note   [164+N..228+N) signature (64 B, RFC 8032 Ed25519 over 180-byte preimage)
+note   [228+N..268+N) optional 40-byte bond_block iff (flags & 0x0010) != 0
+
+const OP_HDR_LEN ulong 128
+const OP_MAX_PAY ulong 65536
+const OP_BOND_LEN ulong 40
+const OP_TRAIL_LEN ulong 96
+
+const OP_FLG_ENC ulong 1
+const OP_FLG_REQ_HUMAN ulong 2
+const OP_FLG_STATE_PATCH ulong 4
+const OP_FLG_LEGACY ulong 8
+const OP_FLG_BOND ulong 16
+const OP_FLG_BLOBS ulong 32
+
+const OP_PLANE_UTIL ulong 0
+const OP_PLANE_DECISION ulong 1
+const OP_PLANE_SALON ulong 2
+const OP_PLANE_EMERG ulong 3
+
+text t_op_magic "OMPOST01"
+text t_op_sigdom "OMPOST01-SIGN-V1"
+
+fn op_magic_ok raw view uchar * to bool
+  if lt len raw 8
+    ret false
+  end
+  for i ulong 8 unroll
+    if ne get raw i get t_op_magic i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn op_build_preimage hdr view uchar 128 plen ulong bond_hash view uchar 32 pre edit uchar 65536 to void
+  for i ulong 16 unroll
+    put pre i get t_op_sigdom i
+  end
+  for i ulong 128
+    put pre add 16 i get hdr i
+  end
+  op_wr32 pre 144 plen
+  for i ulong 32 unroll
+    put pre add 148 i get bond_hash i
+  end
+end
+
+fn op_copy_hdr raw view uchar * hdr edit uchar 128 to void
+  for i ulong 128
+    put hdr i get raw i
+  end
+end
+
+fn op_copy_32 raw view uchar * off ulong dst edit uchar 32 to void
+  for i ulong 32 unroll
+    put dst i get raw add off i
+  end
+end
+
+fn op_copy_16 raw view uchar * off ulong dst edit uchar 16 to void
+  for i ulong 16 unroll
+    put dst i get raw add off i
+  end
+end
+
+fn op_copy_64 raw view uchar * off ulong dst edit uchar 64 to void
+  for i ulong 64
+    put dst i get raw add off i
+  end
+end
+
+fn op_copy_40 raw view uchar * off ulong dst edit uchar 40 to void
+  for i ulong 40
+    put dst i get raw add off i
+  end
+end
+
+note Compute total expected wire length, returning 0 if malformed.
+fn op_wire_len raw view uchar * rlen ulong to ulong
+  if lt rlen 228
+    ret 0
+  end
+  if not op_magic_ok raw
+    ret 0
+  end
+  ver = op_rd16 raw 8
+  if ne ver 1
+    ret 0
+  end
+  flg = op_rd16 raw 10
+  pln = ulong get raw 12
+  enc = ulong get raw 13
+  ic = op_rd16 raw 14
+  if or gt pln 3 gt enc 4
+    ret 0
+  end
+  if ge ic 64
+    ret 0
+  end
+  plen = op_rd32 raw 128
+  if gt plen OP_MAX_PAY
+    ret 0
+  end
+  blen = ulong 0
+  if ne and flg OP_FLG_BOND 0
+    blen = OP_BOND_LEN
+  end
+  tot = add add add 132 plen OP_TRAIL_LEN blen
+  if ne tot rlen
+    ret 0
+  end
+  ret tot
+end
+
+note Verify wire structure, payload SHA-256, and strict Ed25519 signature.
+note Returns 0=OK, 2=MALFORMED, 3=BAD_HASH, 4=BAD_SIG.
+fn op_verify_capsule raw view uchar * rlen ulong to ulong
+  hdr = new uchar 128 0
+  ph_hdr = new uchar 32 0
+  ph_calc = new uchar 32 0
+  bhash = new uchar 32 0
+  pk = new uchar 32 0
+  sg = new uchar 64 0
+  pre = new uchar 65536 0
+  tot = op_wire_len raw rlen
+  if eq tot 0
+    ret 2
+  end
+  plen = op_rd32 raw 128
+  op_copy_hdr raw hdr
+  op_copy_32 raw 96 ph_hdr
+  sha256_hash part raw 132 plen ph_calc
+  if not ot_ct_eq32 ph_hdr ph_calc
+    ret 3
+  end
+  flg = op_rd16 raw 10
+  if ne and flg OP_FLG_BOND 0
+    boff = add add 132 plen OP_TRAIL_LEN
+    sha256_hash part raw boff OP_BOND_LEN bhash
+  end
+  op_build_preimage hdr plen bhash pre
+  op_copy_32 raw add 132 plen pk
+  op_copy_64 raw add 164 plen sg
+  ok = edverify pk pre 180 sg 0
+  if ne ok 1
+    ret 4
+  end
+  ret 0
+end
+
+note Seal (encode + sign + optional bond) an OMPOST01 capsule into dst.
+note Caller fills hdr[8..96) (version, flags, plane, encoding, intent, ts, seq, cap_id, obj_id, parent_hash).
+note This function sets magic, payload_hash, signs with seed, and returns total wire bytes (0 on error).
+const OP_MAX_WIRE ulong 66048
+
+fn op_seal_mine_and_sign hdr view uchar 128 plen ulong seed view uchar 32 bbits ulong out_blk edit uchar 136 to bool
+  pk = new uchar 32 0
+  ph = new uchar 32 0
+  cap = new uchar 16 0
+  bond = new uchar 40 0
+  bhash = new uchar 32 0
+  pre = new uchar 65536 0
+  sg = new uchar 64 0
+  ues_pubkey seed pk
+  for i ulong 32 unroll
+    put ph i get hdr add 96 i
+  end
+  if gt bbits 0
+    for i ulong 16 unroll
+      put cap i get hdr add 32 i
+    end
+    if not op_bond_mine cap pk ph bbits bond
+      ret false
+    end
+    sha256_hash part bond 0 OP_BOND_LEN bhash
+  end
+  op_build_preimage hdr plen bhash pre
+  ues_sign seed pre 180 sg
+  for i ulong 32 unroll
+    put out_blk i get pk i
+  end
+  for i ulong 64
+    put out_blk add 32 i get sg i
+  end
+  for i ulong 40
+    put out_blk add 96 i get bond i
+  end
+  ret true
+end
+
+fn op_seal_capsule hdr edit uchar 128 pay view uchar * seed view uchar 32 bond_bits ulong dst edit uchar 66048 to ulong
+  ph = new uchar 32 0
+  blk = new uchar 136 0
+  plen = len pay
+  if gt plen OP_MAX_PAY
+    ret 0
+  end
+  blen = ulong 0
+  if gt bond_bits 0
+    blen = OP_BOND_LEN
+  end
+  tot = add add add 132 plen OP_TRAIL_LEN blen
+  if gt tot OP_MAX_WIRE
+    ret 0
+  end
+  for i ulong 8 unroll
+    put hdr i get t_op_magic i
+  end
+  op_wr16 hdr 8 1
+  if gt bond_bits 0
+    op_wr16 hdr 10 or op_rd16 hdr 10 OP_FLG_BOND
+  end
+  sha256_hash pay ph
+  for i ulong 32 unroll
+    put hdr add 96 i get ph i
+  end
+  if not op_seal_mine_and_sign hdr plen seed bond_bits blk
+    ret 0
+  end
+  for i ulong 128
+    put dst i get hdr i
+  end
+  op_wr32 dst 128 plen
+  for i ulong plen bound 65536
+    put dst add 132 i get pay i
+  end
+  for i ulong OP_TRAIL_LEN
+    put dst add add 132 plen i get blk i
+  end
+  if gt bond_bits 0
+    for i ulong 40
+      put dst add add add 132 plen OP_TRAIL_LEN i get blk add 96 i
+    end
+  end
+  ret tot
+end

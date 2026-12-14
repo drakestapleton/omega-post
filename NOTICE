@@ -1,0 +1,12 @@
+omega-post
+Copyright 2026 M. Drake Stapleton (AIEN)
+
+This product includes pure-Omega cryptographic library units vendored unchanged
+under vendor/crypto/ (Apache-2.0 WITH LLVM-exception / Apache-2.0):
+  - sha256-om2.om and ct_cmp.om from omtls commit 37095fc4895f996e787fd28c7c001f0146fcf51a
+  - sha512.om, ed25519.om, and ed_sign.om from omega-halo commit e704e6fe3ed7d7961ea174daa0b2b5cd85f38d02
+
+"AienOS", "Aien", "aienux", "Interplane", "Interplane Strand Exchange",
+"Omega Helix", "Omegese", "HopBot", and "Omega Studio" (TM) are trademarks
+or brand designations of M. Drake Stapleton.
+Section 6 of the Apache License, Version 2.0 does not grant trademark rights.
