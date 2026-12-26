@@ -72,4 +72,4 @@ Full receipts and checksums live in [`docs/evidence/SHA256SUMS.txt`](docs/eviden
 
 ## License
 
-Licensed under `Apache-2.0 WITH LLVM-exception` (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)).
+Licensed under the MIT License (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)).

@@ -1,6 +1,14 @@
 omega-post
 Copyright 2026 M. Drake Stapleton (AIEN)
 
+Drake Stapleton licenses the first-party software and its accompanying
+documentation in this revision under the MIT License in LICENSE.
+
+This grant covers only rights held by Drake Stapleton. Earlier releases,
+other contributors' rights and separately licensed components retain their
+own terms. Keep their applicable notices. Trademarks, papers, standalone
+proofs, datasets, model weights, recordings and images remain separate.
+
 This product includes pure-Omega cryptographic library units vendored unchanged
 under vendor/crypto/ (Apache-2.0 WITH LLVM-exception / Apache-2.0):
   - sha256-om2.om and ct_cmp.om from omtls commit 37095fc4895f996e787fd28c7c001f0146fcf51a
@@ -9,4 +17,4 @@ under vendor/crypto/ (Apache-2.0 WITH LLVM-exception / Apache-2.0):
 "AienOS", "Aien", "aienux", "Interplane", "Interplane Strand Exchange",
 "Omega Helix", "Omegese", "HopBot", and "Omega Studio" (TM) are trademarks
 or brand designations of M. Drake Stapleton.
-Section 6 of the Apache License, Version 2.0 does not grant trademark rights.
+The MIT License grants no trademark rights.
